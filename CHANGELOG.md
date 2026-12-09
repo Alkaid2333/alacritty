@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Notable changes to the `alacritty_terminal` crate are documented in its
 [CHANGELOG](./alacritty_terminal/CHANGELOG.md).
 
+## 0.18.0-lunaire.1
+
+### Added
+
+- PNG wallpapers with Stretch, Cover, Contain and Custom sizing, offset, opacity and masks
+- Lua 5.4 configuration modules alongside TOML imports
+- XDG configuration discovery on Windows
+
+### Fixed
+
+- Rebuild the Windows renderer when a display or remote session invalidates its drawable
+
 ## 0.18.0-dev
 
 ### Packaging

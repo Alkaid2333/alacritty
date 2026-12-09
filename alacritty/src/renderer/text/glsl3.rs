@@ -198,11 +198,11 @@ impl<'a> TextRenderer<'a> for Glsl3Renderer {
 
 impl Drop for Glsl3Renderer {
     fn drop(&mut self) {
-        unsafe {
+        crate::renderer::delete_gl_objects(|| unsafe {
             gl::DeleteBuffers(1, &self.vbo_instance);
             gl::DeleteBuffers(1, &self.ebo);
             gl::DeleteVertexArrays(1, &self.vao);
-        }
+        });
     }
 }
 

@@ -399,10 +399,10 @@ impl RectRenderer {
 
 impl Drop for RectRenderer {
     fn drop(&mut self) {
-        unsafe {
+        crate::renderer::delete_gl_objects(|| unsafe {
             gl::DeleteBuffers(1, &self.vbo);
             gl::DeleteVertexArrays(1, &self.vao);
-        }
+        });
     }
 }
 

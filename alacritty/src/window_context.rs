@@ -8,16 +8,18 @@ use std::mem;
 use std::os::unix::io::{AsRawFd, RawFd};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glutin::config::Config as GlutinConfig;
 use glutin::display::GetGlDisplay;
 #[cfg(all(feature = "x11", not(any(target_os = "macos", windows))))]
 use glutin::platform::x11::X11GlConfigExt;
-use log::info;
+use log::{debug, info};
 use serde_json as json;
 use winit::event::{Event as WinitEvent, Modifiers, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
+#[cfg(windows)]
+use winit::monitor::MonitorHandle;
 use winit::raw_window_handle::HasDisplayHandle;
 use winit::window::WindowId;
 
@@ -36,12 +38,13 @@ use crate::config::UiConfig;
 use crate::display::Display;
 use crate::display::window::Window;
 use crate::event::{
-    ActionContext, Event, EventProxy, InlineSearchState, Mouse, SearchState, TouchPurpose,
+    ActionContext, Event, EventProxy, EventType, InlineSearchState, Mouse, SearchState,
+    TouchPurpose,
 };
 #[cfg(unix)]
 use crate::logging::LOG_TARGET_IPC_CONFIG;
 use crate::message_bar::MessageBuffer;
-use crate::scheduler::Scheduler;
+use crate::scheduler::{Scheduler, TimerId, Topic};
 use crate::{input, renderer};
 
 /// Event context for one individual Alacritty window.
@@ -67,6 +70,8 @@ pub struct WindowContext {
     shell_pid: u32,
     window_config: ParsedOptions,
     config: Rc<UiConfig>,
+    #[cfg(windows)]
+    monitor: Option<MonitorHandle>,
 }
 
 impl WindowContext {
@@ -183,6 +188,8 @@ impl WindowContext {
             display.size_info.columns()
         );
 
+        #[cfg(windows)]
+        let display_proxy = proxy.clone();
         let event_proxy = EventProxy::new(proxy, display.window.id());
 
         // Create the terminal.
@@ -231,6 +238,12 @@ impl WindowContext {
             event_proxy.send_event(TerminalEvent::CursorBlinkingChange.into());
         }
 
+        #[cfg(windows)]
+        let monitor = {
+            crate::display::windows::watch_display_changes(&display.window, display_proxy);
+            display.window.current_monitor()
+        };
+
         // Create context for the Alacritty window.
         Ok(WindowContext {
             preserve_title,
@@ -254,6 +267,8 @@ impl WindowContext {
             mouse: Default::default(),
             touch: Default::default(),
             dirty: Default::default(),
+            #[cfg(windows)]
+            monitor,
         })
     }
 
@@ -366,14 +381,26 @@ impl WindowContext {
     pub fn draw(&mut self, scheduler: &mut Scheduler) {
         self.display.window.requested_redraw = false;
 
-        if self.occluded {
+        let retry_id = TimerId::new(Topic::RendererRetry, self.id());
+        if self.occluded || scheduler.scheduled(retry_id) {
             return;
         }
 
         self.dirty = false;
 
         // Force the display to process any pending display update.
-        self.display.process_renderer_update();
+        match self.display.process_renderer_update() {
+            #[cfg(windows)]
+            Ok(true) if self.config.window_opacity() < 1. => {
+                crate::display::windows::restore_transparency(&self.display.window);
+            },
+            Ok(_) => (),
+            Err(err) => {
+                debug!("OpenGL renderer recovery failed for {:?}: {err}", self.id());
+                self.retry_rendering(scheduler, retry_id);
+                return;
+            },
+        }
 
         // Request immediate re-draw if visual bell animation is not finished yet.
         if !self.display.visual_bell.completed() {
@@ -388,13 +415,45 @@ impl WindowContext {
 
         // Redraw the window.
         let terminal = self.terminal.lock();
-        self.display.draw(
+        if let Err(err) = self.display.draw(
             terminal,
             scheduler,
             &self.message_buffer,
             &self.config,
             &mut self.search_state,
+        ) {
+            debug!("Failed to present frame for {:?}: {err}", self.id());
+            self.retry_rendering(scheduler, retry_id);
+        }
+    }
+
+    fn retry_rendering(&mut self, scheduler: &mut Scheduler, retry_id: TimerId) {
+        let window_id = self.id();
+        self.dirty = true;
+        self.display.window.has_frame = false;
+        scheduler.unschedule(TimerId::new(Topic::Frame, window_id));
+        scheduler.schedule(
+            Event::new(EventType::Frame, window_id),
+            Duration::from_millis(500),
+            false,
+            retry_id,
         );
+    }
+
+    #[cfg(windows)]
+    pub fn monitor_changed(&mut self) {
+        let monitor = self.display.window.current_monitor();
+        if self.monitor != monitor {
+            self.monitor = monitor;
+            self.display_changed();
+        }
+    }
+
+    #[cfg(windows)]
+    pub fn display_changed(&mut self) {
+        self.display.reset_renderer();
+        self.dirty = true;
+        self.display.window.request_redraw();
     }
 
     /// Process events for this terminal window.

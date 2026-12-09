@@ -22,6 +22,8 @@ following locations on UNIX systems:
 
 On Windows, the config file will be looked for in:
 
+. _$XDG_CONFIG_HOME/alacritty/alacritty.toml_ (when XDG_CONFIG_HOME is absolute)
+. _$HOME/.config/alacritty/alacritty.toml_ (Windows user profile if HOME is unset)
 . _%APPDATA%\\alacritty\\alacritty.toml_
 
 # GENERAL
@@ -30,13 +32,13 @@ This section documents the *[general]* table of the configuration file.
 
 *import* = [_"<string>"_,]
 
-	Import additional configuration files.
+	Import additional TOML or Lua 5.4 configuration files.
 
 	Imports are loaded in order, skipping all missing files, with the importing
-	file being loaded last. If a field is already present in a previous import,
-	it will be replaced.
+	file being loaded last. Tables are merged recursively, arrays are appended,
+	and later scalar values take precedence.
 
-	All imports must either be absolute paths starting with _/_, paths relative
+	All imports must either be absolute paths, paths relative
 	to the user's home directory starting with _~/_, or paths relative from the
 	current config file.
 
@@ -45,7 +47,14 @@ This section documents the *[general]* table of the configuration file.
 	_"~/.config/alacritty/base16-dark.toml"_,++
 	_"~/.config/alacritty/keybindings.toml"_,++
 	_"alacritty-theme/themes/gruvbox_dark.toml"_,++
+	_"local.lua"_,++
 ]
+
+	Lua files return a table with the same structure as TOML, for example
+	_return { window = { opacity = 0.85 } }_. Tables with string keys map to TOML
+	tables and nonempty sequences starting at index 1 map to arrays. The embedded
+	interpreter provides the math, string, table and UTF-8 libraries and limits
+	script memory, instructions and result size. Use the import list to compose files.
 
 *working_directory* = _"<string>"_ | _"None"_
 
@@ -141,6 +150,74 @@ This section documents the *[window]* table of the configuration file.
 	Request compositor to blur content behind transparent windows.
 
 	Default: _false_
+
+## BACKGROUND
+
+This section documents the *[window.background]* table.
+
+*path* = _"<string>"_
+
+	PNG image drawn under the terminal grid. The path can be absolute, begin
+	with _~/_, or be relative to the config file that specifies it. An empty
+	string disables the image. The regular terminal background fills any
+	uncovered area.
+
+*fit* = _"Stretch"_ | _"Cover"_ | _"Contain"_ | _"Custom"_
+
+	_Stretch_ matches both window dimensions. _Cover_ preserves the aspect
+	ratio and fills the window, cropping any excess. _Contain_ preserves
+	the aspect ratio and fits the entire image. _Custom_ starts from the
+	image's original size in physical pixels and applies _stretch_ and
+	_scale_. The image placement is recalculated when the window resizes.
+	Default: _"Cover"_.
+
+	The legacy _"Center"_ value still centers the image at its original
+	size multiplied by _scale_.
+
+*stretch* = { x = _<float>_, y = _<float>_ }
+
+	Horizontal and vertical scaling factors for _"Custom"_, each from
+	_0.01_ to _100.0_. Default: _{ x = 1.0, y = 1.0 }_.
+
+*scale* = _<float>_
+
+	Uniform scaling factor for _"Custom"_, from _0.01_ to _100.0_.
+	Default: _1.0_.
+
+*offset* = { x = _<integer>_, y = _<integer>_ }
+
+	Position of the image's top-left corner, in physical pixels from the
+	window content area's top-left corner. Positive values move the image
+	right and down. With the legacy _"Center"_ value, the offsets apply to
+	the centered position. Default: _{ x = 0, y = 0 }_.
+
+*opacity* = _<float>_
+
+	Image opacity from _0.0_ to _1.0_. It applies over the configured terminal
+	background and respects the PNG alpha channel. Default: _1.0_.
+
+### MASK
+
+This section documents the *[window.background.mask]* table.
+
+*effect* = _"None"_ | _"FrostedGlass"_ | _"Mica"_
+
+	_FrostedGlass_ darkens the image and gives it a small blur. _Mica_ uses a
+	larger blur and blends the image toward the terminal background color.
+	Both presets are rendered in the image layer. Default: _"None"_.
+
+*dim* = _<float>_
+
+	Image darkening from _0.0_ to _1.0_. Overrides the preset value, which is
+	_0.0_ for _None_, _0.35_ for _FrostedGlass_, and _0.45_ for _Mica_.
+
+*blur_radius* = _<float>_
+
+	Image filter radius in physical pixels from _0.0_ to _64.0_. Overrides
+	the preset value, which is _0.0_ for _None_, _8.0_ for _FrostedGlass_,
+	and _24.0_ for _Mica_.
+
+## OTHER WINDOW OPTIONS
 
 *startup_mode* = _"Windowed"_ | _"Maximized"_ | _"Fullscreen"_ | _"SimpleFullscreen"_
 

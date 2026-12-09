@@ -25,6 +25,7 @@ pub mod ui_config;
 pub mod window;
 
 mod bindings;
+mod lua;
 mod mouse;
 
 use crate::cli::Options;
@@ -54,6 +55,9 @@ pub enum Error {
     /// Invalid toml.
     Toml(TomlError),
 
+    /// Invalid Lua configuration.
+    Lua(mlua::Error),
+
     /// Failed toml serialization.
     TomlSe(TomlSeError),
 
@@ -67,6 +71,7 @@ impl std::error::Error for Error {
             Error::ReadingEnvHome(err) => err.source(),
             Error::Io(err) => err.source(),
             Error::Toml(err) => err.source(),
+            Error::Lua(err) => err.source(),
             Error::TomlSe(err) => err.source(),
             Error::Yaml(err) => err.source(),
         }
@@ -81,6 +86,7 @@ impl Display for Error {
             },
             Error::Io(err) => write!(f, "Error reading config file: {err}"),
             Error::Toml(err) => write!(f, "Config error: {err}"),
+            Error::Lua(err) => write!(f, "Lua config error: {err}"),
             Error::TomlSe(err) => write!(f, "Yaml conversion error: {err}"),
             Error::Yaml(err) => write!(f, "Config error: {err}"),
         }
@@ -135,7 +141,11 @@ pub fn load(options: &mut Options) -> UiConfig {
         .unwrap_or_else(|| {
             let mut config = UiConfig::default();
             match config_path {
-                Some(config_path) => config.config_paths.push(config_path),
+                Some(config_path) => {
+                    config
+                        .config_paths
+                        .push(std::path::absolute(&config_path).unwrap_or(config_path));
+                },
                 None => info!(target: LOG_TARGET_CONFIG, "No config file found; using default"),
             }
             config
@@ -162,6 +172,13 @@ pub fn reload(config_path: &Path, options: &mut Options) -> Result<UiConfig> {
 fn after_loading(config: &mut UiConfig, options: &mut Options) {
     // Override config with CLI options.
     options.override_config(config);
+    if let Some(path) =
+        config.window.background.path.as_mut().filter(|path| !path.as_os_str().is_empty())
+    {
+        let base_path =
+            config.config_paths.first().map_or(Path::new("alacritty.toml"), PathBuf::as_path);
+        *path = normalize_import(base_path, &*path);
+    }
 }
 
 /// Load configuration file and log errors.
@@ -181,8 +198,9 @@ fn load_from(path: &Path) -> Result<UiConfig> {
 
 /// Deserialize configuration file from path.
 fn read_config(path: &Path) -> Result<UiConfig> {
+    let path = std::path::absolute(path)?;
     let mut config_paths = Vec::new();
-    let config_value = parse_config(path, &mut config_paths, IMPORT_RECURSION_LIMIT)?;
+    let config_value = parse_config(&path, &mut config_paths, IMPORT_RECURSION_LIMIT)?;
 
     // Deserialize to concrete type.
     let mut config = UiConfig::deserialize(config_value)?;
@@ -200,7 +218,17 @@ fn parse_config(
     config_paths.push(path.to_owned());
 
     // Deserialize the configuration file.
-    let config = deserialize_config(path, false)?;
+    let mut config = deserialize_config(path, false)?;
+    if let Some(value) = config
+        .get_mut("window")
+        .and_then(|window| window.get_mut("background"))
+        .and_then(|background| background.get_mut("path"))
+    {
+        if let Some(image_path) = value.as_str().filter(|path| !path.is_empty()) {
+            *value =
+                Value::String(normalize_import(path, image_path).to_string_lossy().into_owned());
+        }
+    }
 
     // Merge config with imports.
     let imports = load_imports(&config, path, config_paths, recursion_limit);
@@ -218,6 +246,9 @@ pub fn deserialize_config(path: &Path, warn_pruned: bool) -> Result<Value> {
 
     // Convert YAML to TOML as a transitionary fallback mechanism.
     let extension = path.extension().unwrap_or_default();
+    if extension == "lua" {
+        return lua::deserialize(path, &contents).map_err(Error::Lua);
+    }
     if (extension == "yaml" || extension == "yml") && !contents.trim().is_empty() {
         warn!(
             "YAML config {path:?} is deprecated, please migrate to TOML using `alacritty migrate`"
@@ -319,7 +350,7 @@ pub fn normalize_import(base_config_path: &Path, import_path: impl Into<PathBuf>
     let mut import_path = import_path.into();
 
     // Resolve paths relative to user's home directory.
-    if let (Ok(stripped), Some(home_dir)) = (import_path.strip_prefix("~/"), home::home_dir()) {
+    if let (Ok(stripped), Some(home_dir)) = (import_path.strip_prefix("~/"), config_home_dir()) {
         import_path = home_dir.join(stripped);
     }
 
@@ -330,6 +361,14 @@ pub fn normalize_import(base_config_path: &Path, import_path: impl Into<PathBuf>
     }
 
     import_path
+}
+
+fn config_home_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    if let Some(home) = env::var_os("HOME").map(PathBuf::from).filter(|path| path.is_absolute()) {
+        return Some(home);
+    }
+    home::home_dir()
 }
 
 /// Prune the nulls from the YAML to ensure TOML compatibility.
@@ -400,16 +439,102 @@ pub fn installed_config(suffix: &str) -> Option<PathBuf> {
 #[cfg(windows)]
 pub fn installed_config(suffix: &str) -> Option<PathBuf> {
     let file_name = format!("alacritty.{suffix}");
-    dirs::config_dir().map(|path| path.join("alacritty").join(file_name)).filter(|new| new.exists())
+    [
+        env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|path| path.is_absolute()),
+        config_home_dir().map(|path| path.join(".config")),
+        dirs::config_dir(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|path| path.join("alacritty").join(&file_name))
+    .find(|path| path.is_file())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::window::{BackgroundEffect, BackgroundFit};
 
     #[test]
     fn empty_config() {
         toml::from_str::<UiConfig>("").unwrap();
+    }
+
+    #[test]
+    fn mixed_config_imports_and_background_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("alacritty.toml");
+        let modules = dir.path().join("modules");
+        fs::create_dir(&modules).unwrap();
+        fs::write(
+            modules.join("style.toml"),
+            r#"
+            [window.background]
+            path = "wallpaper.png"
+            fit = "Custom"
+            stretch = { x = 1.5 }
+            scale = 0.75
+
+            [window.background.mask]
+            effect = "Mica"
+            dim = 0.2
+            "#,
+        )
+        .unwrap();
+        fs::write(
+            modules.join("local.lua"),
+            r#"
+            return {
+                general = { import = { "style.toml" } },
+                window = { background = { scale = 1 + 0.25, opacity = 0.4 } },
+            }
+            "#,
+        )
+        .unwrap();
+        fs::write(modules.join("opacity.toml"), "[window.background]\nopacity = 0.6").unwrap();
+        fs::write(
+            &main,
+            r#"
+            [general]
+            import = ["modules/local.lua", "modules/opacity.toml"]
+
+            [window.background]
+            offset = { x = -10, y = 14 }
+            opacity = 0.8
+            "#,
+        )
+        .unwrap();
+
+        let config = read_config(&main).unwrap();
+        let background = config.window.background;
+        assert_eq!(background.path, Some(modules.join("wallpaper.png")));
+        assert_eq!(background.fit, BackgroundFit::Custom);
+        assert_eq!((background.stretch.x, background.stretch.y), (1.5, 1.));
+        assert_eq!(background.scale, 1.25);
+        assert_eq!(background.opacity.as_f32(), 0.8);
+        assert_eq!((background.offset.x, background.offset.y), (-10, 14));
+        assert_eq!(background.mask.effect, BackgroundEffect::Mica);
+        assert_eq!(config.config_paths.len(), 4);
+
+        fs::write(modules.join("local.lua"), "return { window = { background = { path = '' } } }")
+            .unwrap();
+        let options = &mut Options::default();
+        let config = reload(&main, options).unwrap();
+        assert_eq!(config.window.background.path, Some(PathBuf::new()));
+        assert_eq!(config.config_paths.len(), 3);
+    }
+
+    #[test]
+    fn lua_rejects_invalid_config_and_stops_infinite_loops() {
+        let path = Path::new("config.lua");
+        for script in [
+            "return { data = { [1] = 'x', [3] = 'z' } }",
+            "local t = {}; t.self = t; return t",
+            "return { output = io.open('test.txt', 'w') }",
+            "while true do end",
+        ] {
+            assert!(lua::deserialize(path, script).is_err(), "{script}");
+        }
     }
 
     fn yaml_to_toml(contents: &str) -> String {

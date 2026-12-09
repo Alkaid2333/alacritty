@@ -59,6 +59,11 @@ fn migrate_imports(
             Err(err) => return Err(format!("import error: {err}")),
         };
 
+        if import.extension().is_some_and(|extension| extension == "lua") {
+            new_imports.push(Value::String(import.to_string_lossy().into()));
+            continue;
+        }
+
         // Keep yaml import if path does not exist.
         if !import.exists() {
             if options.dry_run {

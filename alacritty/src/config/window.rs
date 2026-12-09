@@ -1,4 +1,5 @@
 use std::fmt::{self, Formatter};
+use std::path::PathBuf;
 
 use log::{error, warn};
 use serde::de::{self, MapAccess, Visitor};
@@ -45,6 +46,9 @@ pub struct WindowConfig {
     /// Background opacity from 0.0 to 1.0.
     pub opacity: Percentage,
 
+    /// Image behind the terminal grid.
+    pub background: Background,
+
     /// Request blur behind the window.
     pub blur: bool,
 
@@ -75,6 +79,7 @@ impl Default for WindowConfig {
             embed: Default::default(),
             padding: Default::default(),
             opacity: Default::default(),
+            background: Default::default(),
             position: Default::default(),
             identity: Default::default(),
             dimensions: Default::default(),
@@ -87,6 +92,68 @@ impl Default for WindowConfig {
             level: Default::default(),
         }
     }
+}
+
+#[derive(ConfigDeserialize, Serialize, Debug, Clone, PartialEq)]
+pub struct Background {
+    pub path: Option<PathBuf>,
+    pub fit: BackgroundFit,
+    pub stretch: BackgroundStretch,
+    pub scale: f32,
+    pub offset: Delta<i32>,
+    pub opacity: Percentage,
+    pub mask: BackgroundMask,
+}
+
+impl Default for Background {
+    fn default() -> Self {
+        Self {
+            path: None,
+            fit: BackgroundFit::Cover,
+            stretch: BackgroundStretch::default(),
+            scale: 1.,
+            offset: Delta::default(),
+            opacity: Percentage::default(),
+            mask: BackgroundMask::default(),
+        }
+    }
+}
+
+#[derive(ConfigDeserialize, Serialize, Debug, Default, Copy, Clone, PartialEq, Eq)]
+pub enum BackgroundFit {
+    #[default]
+    Cover,
+    Contain,
+    Stretch,
+    Custom,
+    Center,
+}
+
+#[derive(ConfigDeserialize, Serialize, Debug, Clone, Copy, PartialEq)]
+pub struct BackgroundStretch {
+    pub x: f32,
+    pub y: f32,
+}
+
+impl Default for BackgroundStretch {
+    fn default() -> Self {
+        Self { x: 1., y: 1. }
+    }
+}
+
+#[derive(ConfigDeserialize, Serialize, Debug, Clone, PartialEq, Default)]
+pub struct BackgroundMask {
+    pub effect: BackgroundEffect,
+    pub dim: Option<Percentage>,
+    pub blur_radius: Option<f32>,
+}
+
+#[derive(ConfigDeserialize, Serialize, Debug, Default, Copy, Clone, PartialEq, Eq)]
+pub enum BackgroundEffect {
+    #[default]
+    None,
+    FrostedGlass,
+    Mica,
 }
 
 impl WindowConfig {

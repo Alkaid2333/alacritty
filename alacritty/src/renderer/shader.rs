@@ -74,7 +74,7 @@ impl ShaderProgram {
 
 impl Drop for ShaderProgram {
     fn drop(&mut self) {
-        unsafe { gl::DeleteProgram(self.0) }
+        crate::renderer::delete_gl_objects(|| unsafe { gl::DeleteProgram(self.0) });
     }
 }
 

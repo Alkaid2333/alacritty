@@ -160,11 +160,11 @@ impl Gles2Renderer {
 
 impl Drop for Gles2Renderer {
     fn drop(&mut self) {
-        unsafe {
+        crate::renderer::delete_gl_objects(|| unsafe {
             gl::DeleteBuffers(1, &self.vbo);
             gl::DeleteBuffers(1, &self.ebo);
             gl::DeleteVertexArrays(1, &self.vao);
-        }
+        });
     }
 }
 

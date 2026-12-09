@@ -5,13 +5,11 @@ use std::cmp;
 use std::fmt::{self, Formatter};
 use std::mem::{self, ManuallyDrop};
 use std::num::NonZeroU32;
-use std::ops::Deref;
 use std::time::{Duration, Instant};
 
 use glutin::config::GetGlConfig;
 use glutin::context::{NotCurrentContext, PossiblyCurrentContext};
 use glutin::display::GetGlDisplay;
-use glutin::error::ErrorKind;
 use glutin::prelude::*;
 use glutin::surface::{Surface, SwapInterval, WindowSurface};
 
@@ -62,6 +60,8 @@ pub mod content;
 pub mod cursor;
 pub mod hint;
 pub mod window;
+#[cfg(windows)]
+pub mod windows;
 
 mod bell;
 mod damage;
@@ -391,9 +391,10 @@ pub struct Display {
     renderer: ManuallyDrop<Renderer>,
     renderer_preference: Option<RendererPreference>,
 
-    surface: ManuallyDrop<Surface<WindowSurface>>,
+    surface: Option<Surface<WindowSurface>>,
 
     context: ManuallyDrop<PossiblyCurrentContext>,
+    renderer_reset_pending: bool,
 
     glyph_cache: GlyphCache,
     meter: Meter,
@@ -412,7 +413,7 @@ impl Display {
         let rasterizer = Rasterizer::new()?;
 
         let font_size = config.font.size().scale(scale_factor);
-        debug!("Loading \"{}\" font", &config.font.normal().family);
+        debug!("Loading \"{}\" font", config.font.normal().family);
         let font = config.font.clone().with_size(font_size);
         let mut glyph_cache = GlyphCache::new(rasterizer, &font)?;
 
@@ -478,8 +479,10 @@ impl Display {
         // On Wayland we can safely ignore this call, since the window isn't visible until you
         // actually draw something into it and commit those changes.
         if !is_wayland {
-            surface.swap_buffers(&context).expect("failed to swap buffers.");
-            renderer.finish();
+            match surface.swap_buffers(&context) {
+                Ok(()) => renderer.finish(),
+                Err(err) => debug!("Initial swap_buffers failed: {err}"),
+            }
         }
 
         // Set resize increments for the newly created window.
@@ -519,7 +522,8 @@ impl Display {
             visual_bell: VisualBell::from(&config.bell),
             renderer: ManuallyDrop::new(renderer),
             renderer_preference: config.debug.renderer,
-            surface: ManuallyDrop::new(surface),
+            surface: Some(surface),
+            renderer_reset_pending: false,
             colors: List::from(&config.colors),
             frame_timer: FrameTimer::new(),
             raw_window_handle,
@@ -549,64 +553,93 @@ impl Display {
 
     pub fn make_not_current(&mut self) {
         if self.context.is_current() {
-            self.context.make_not_current_in_place().expect("failed to disable context");
+            if let Err(err) = self.context.make_not_current_in_place() {
+                debug!("Failed to release OpenGL context: {err}");
+                self.renderer_reset_pending = true;
+            }
         }
     }
 
-    pub fn make_current(&mut self) {
-        let is_current = self.context.is_current();
+    #[cfg(windows)]
+    pub fn reset_renderer(&mut self) {
+        self.renderer_reset_pending = true;
+    }
 
-        // Attempt to make the context current if it's not.
-        let context_loss = if is_current {
-            self.renderer.was_context_reset()
-        } else {
-            match self.context.make_current(&self.surface) {
-                Err(err) if err.error_kind() == ErrorKind::ContextLost => {
-                    info!("Context lost for window {:?}", self.window.id());
-                    true
-                },
-                _ => false,
+    fn prepare_renderer(&mut self) -> Result<bool, Error> {
+        if !self.renderer_reset_pending {
+            let surface = self.surface.as_ref().unwrap();
+            if !self.context.is_current() {
+                if let Err(err) = self.context.make_current(surface) {
+                    debug!("Failed to bind OpenGL context: {err}");
+                    self.renderer_reset_pending = true;
+                }
             }
-        };
-
-        if !context_loss {
-            return;
+            self.renderer_reset_pending |=
+                !self.context.is_current() || self.renderer.was_context_reset();
         }
+        if self.renderer_reset_pending {
+            self.recover_renderer()?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
 
+    fn recover_renderer(&mut self) -> Result<(), Error> {
         let gl_display = self.context.display();
         let gl_config = self.context.config();
-        let raw_window_handle = Some(self.window.raw_window_handle());
-        let context = platform::create_gl_context(&gl_display, &gl_config, raw_window_handle)
-            .expect("failed to recreate context.");
+        let context =
+            platform::create_gl_context(&gl_display, &gl_config, Some(self.raw_window_handle))?;
 
-        // Drop the old context and renderer.
-        unsafe {
-            ManuallyDrop::drop(&mut self.renderer);
-            ManuallyDrop::drop(&mut self.context);
+        // A Windows display switch can invalidate the drawable even if the GL context reports
+        // no reset. EGL permits only one window surface per HWND, so release the old one first.
+        #[cfg(windows)]
+        if let Some(surface) = self.surface.take() {
+            if self.context.is_current() {
+                if let Err(err) = self.context.make_not_current_in_place() {
+                    self.surface = Some(surface);
+                    return Err(err.into());
+                }
+            }
+            drop(surface);
+        }
+        #[cfg(windows)]
+        {
+            let size = self.window.inner_size();
+            let size = PhysicalSize::new(size.width.max(1), size.height.max(1));
+            self.surface =
+                Some(platform::create_gl_surface(&context, size, self.raw_window_handle)?);
+        }
+        let surface = self.surface.as_ref().unwrap();
+        let context = context.treat_as_possibly_current();
+        context.make_current(surface)?;
+        let renderer = match Renderer::new(&context, self.renderer_preference) {
+            Ok(renderer) => renderer,
+            Err(err) => {
+                let _ = context.make_not_current_in_place();
+                return Err(err.into());
+            },
+        };
+        if let Err(err) = surface.set_swap_interval(&context, SwapInterval::DontWait) {
+            debug!("Failed to disable vsync on recovered surface: {err}");
         }
 
-        // Activate new context.
-        let context = context.treat_as_possibly_current();
-        self.context = ManuallyDrop::new(context);
-        self.context.make_current(&self.surface).expect("failed to reativate context after reset.");
-
-        // Recreate renderer.
-        let renderer = Renderer::new(&self.context, self.renderer_preference)
-            .expect("failed to recreate renderer after reset");
-        self.renderer = ManuallyDrop::new(renderer);
-
-        // Resize the renderer.
+        let old_renderer = mem::replace(&mut self.renderer, ManuallyDrop::new(renderer));
+        ManuallyDrop::into_inner(old_renderer).discard();
+        let old_context = mem::replace(&mut self.context, ManuallyDrop::new(context));
+        drop(ManuallyDrop::into_inner(old_context));
         self.renderer.resize(&self.size_info);
-
         self.reset_glyph_cache();
         self.damage_tracker.frame().mark_fully_damaged();
+        self.damage_tracker.next_frame().mark_fully_damaged();
+        self.renderer_reset_pending = false;
 
-        debug!("Recovered window {:?} from gpu reset", self.window.id());
+        info!("Rebuilt OpenGL renderer for window {:?}", self.window.id());
+        Ok(())
     }
 
-    fn swap_buffers(&self) {
+    fn swap_buffers(&self) -> glutin::error::Result<()> {
         #[allow(clippy::single_match)]
-        let res = match (self.surface.deref(), &self.context.deref()) {
+        match (self.surface.as_ref().unwrap(), &*self.context) {
             #[cfg(not(any(target_os = "macos", windows)))]
             (Surface::Egl(surface), PossiblyCurrentContext::Egl(context))
                 if matches!(self.raw_window_handle, RawWindowHandle::Wayland(_))
@@ -616,9 +649,6 @@ impl Display {
                 surface.swap_buffers_with_damage(context, &damage)
             },
             (surface, context) => surface.swap_buffers(context),
-        };
-        if let Err(err) = res {
-            debug!("error calling swap_buffers: {err}");
         }
     }
 
@@ -741,21 +771,21 @@ impl Display {
     // back buffer and render with the previous state. This also solves flickering during resizes.
     //
     /// Update the state of the renderer.
-    pub fn process_renderer_update(&mut self) {
-        let renderer_update = match self.pending_renderer_update.take() {
-            Some(renderer_update) => renderer_update,
-            _ => return,
-        };
-
-        // Resize renderer.
-        if renderer_update.resize {
-            let width = NonZeroU32::new(self.size_info.width() as u32).unwrap();
-            let height = NonZeroU32::new(self.size_info.height() as u32).unwrap();
-            self.surface.resize(&self.context, width, height);
+    ///
+    /// Returns whether the OpenGL renderer was rebuilt.
+    pub fn process_renderer_update(&mut self) -> Result<bool, Error> {
+        // Resize the drawable before binding it so Wayland can update its back buffer.
+        if let Some(surface) = self.surface.as_ref().filter(|_| {
+            (!cfg!(windows) || !self.renderer_reset_pending)
+                && self.pending_renderer_update.as_ref().is_some_and(|update| update.resize)
+        }) {
+            let width = NonZeroU32::new(self.size_info.width() as u32).unwrap_or(NonZeroU32::MIN);
+            let height = NonZeroU32::new(self.size_info.height() as u32).unwrap_or(NonZeroU32::MIN);
+            surface.resize(&self.context, width, height);
         }
 
-        // Ensure we're modifying the correct OpenGL context.
-        self.make_current();
+        let rebuilt = self.prepare_renderer()?;
+        let Some(renderer_update) = self.pending_renderer_update.take() else { return Ok(rebuilt) };
 
         if renderer_update.clear_font_cache {
             self.reset_glyph_cache();
@@ -765,6 +795,7 @@ impl Display {
 
         info!("Padding: {} x {}", self.size_info.padding_x(), self.size_info.padding_y());
         info!("Width: {}, Height: {}", self.size_info.width(), self.size_info.height());
+        Ok(rebuilt)
     }
 
     /// Draw the screen.
@@ -779,7 +810,7 @@ impl Display {
         message_buffer: &MessageBuffer,
         config: &UiConfig,
         search_state: &mut SearchState,
-    ) {
+    ) -> glutin::error::Result<()> {
         // Collect renderable content before the terminal is dropped.
         let mut content = RenderableContent::new(config, self, &terminal, search_state);
         let mut grid_cells = Vec::new();
@@ -832,10 +863,8 @@ impl Display {
         self.damage_tracker.damage_vi_cursor(vi_cursor_viewport_point);
         self.damage_tracker.damage_selection(selection_range, display_offset);
 
-        // Make sure this window's OpenGL context is active.
-        self.make_current();
-
         self.renderer.clear(background_color, config.window_opacity());
+        self.renderer.draw_background(&config.window.background, &size_info, background_color);
         let mut lines = RenderLines::new();
 
         // Optimize loop hint comparator.
@@ -1027,8 +1056,10 @@ impl Display {
             self.renderer.draw_rects(&self.size_info, &metrics, rects);
         }
 
-        // Clearing debug highlights from the previous frame requires full redraw.
-        self.swap_buffers();
+        if let Err(err) = self.swap_buffers() {
+            self.renderer_reset_pending = true;
+            return Err(err);
+        }
 
         if matches!(self.raw_window_handle, RawWindowHandle::Xcb(_) | RawWindowHandle::Xlib(_)) {
             // On X11 `swap_buffers` does not block for vsync. However the next OpenGl command
@@ -1044,10 +1075,13 @@ impl Display {
         }
 
         self.damage_tracker.swap_damage();
+        Ok(())
     }
 
     /// Update to a new configuration.
     pub fn update_config(&mut self, config: &UiConfig) {
+        self.renderer.invalidate_background();
+        self.damage_tracker.frame().mark_fully_damaged();
         self.damage_tracker.debug = config.debug.highlight_damage;
         self.visual_bell.update_config(&config.bell);
         self.colors = List::from(&config.colors);
@@ -1460,14 +1494,19 @@ impl Display {
 
 impl Drop for Display {
     fn drop(&mut self) {
-        // Switch OpenGL context before dropping, otherwise objects (like programs) from other
-        // contexts might be deleted when dropping renderer.
-        self.make_current();
-        unsafe {
-            ManuallyDrop::drop(&mut self.renderer);
-            ManuallyDrop::drop(&mut self.context);
-            ManuallyDrop::drop(&mut self.surface);
+        let renderer = unsafe { ManuallyDrop::take(&mut self.renderer) };
+        if self.surface.as_ref().is_some_and(|surface| {
+            self.context.is_current() || self.context.make_current(surface).is_ok()
+        }) {
+            drop(renderer);
+            self.make_not_current();
+        } else {
+            renderer.discard();
         }
+        unsafe {
+            ManuallyDrop::drop(&mut self.context);
+        }
+        self.surface.take();
     }
 }
 

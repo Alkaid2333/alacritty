@@ -70,9 +70,39 @@ following locations:
 4. `$HOME/.alacritty.toml`
 5. `/etc/alacritty/alacritty.toml`
 
-On Windows, the config file will be looked for in:
+On Windows, Alacritty looks in these locations, in order:
 
-* `%APPDATA%\alacritty\alacritty.toml`
+1. `$XDG_CONFIG_HOME/alacritty/alacritty.toml` when `XDG_CONFIG_HOME` is absolute.
+2. `$HOME/.config/alacritty/alacritty.toml`, using the Windows user profile if `HOME` is unset.
+3. `%APPDATA%\alacritty\alacritty.toml`.
+
+Use the main TOML file to organize additional TOML and Lua 5.4 files. Later
+imports override earlier ones, and the main file takes precedence.
+
+```toml
+[general]
+import = ["theme.toml", "keybindings.toml", "local.lua"]
+
+[window.background]
+path = "images/wallpaper.png"
+fit = "Cover"
+offset = { x = 0, y = 0 }
+opacity = 0.6
+
+[window.background.mask]
+effect = "FrostedGlass"
+dim = 0.35
+blur_radius = 8.0
+```
+
+Choose `Stretch`, `Cover`, `Contain`, or `Custom`. The wallpaper is positioned
+from the top-left of the terminal content area and updates on resize. In `Custom`
+mode, `stretch = { x = 1.2, y = 0.8 }` and `scale = 1.0` multiply the image's
+original size. `opacity` controls how strongly the wallpaper is drawn.
+
+Paths are relative to the config that declares them. Lua files return a table with
+the same keys as TOML. For example, `local.lua` could contain
+`return { font = { size = 10 + 2 }, window = { opacity = 0.9 } }`.
 
 ## Contributing
 

@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::ffi::{CStr, CString};
 use std::sync::OnceLock;
@@ -16,6 +17,7 @@ use alacritty_terminal::index::Point;
 use alacritty_terminal::term::cell::Flags;
 
 use crate::config::debug::RendererPreference;
+use crate::config::window::Background;
 use crate::display::SizeInfo;
 use crate::display::color::Rgb;
 use crate::display::content::RenderableCell;
@@ -23,6 +25,7 @@ use crate::gl;
 use crate::renderer::rects::{RectRenderer, RenderRect};
 use crate::renderer::shader::ShaderError;
 
+mod background;
 pub mod platform;
 pub mod rects;
 mod shader;
@@ -35,6 +38,16 @@ use text::{Gles2Renderer, Glsl3Renderer, TextRenderer};
 
 /// Whether the OpenGL functions have been loaded.
 pub static GL_FUNS_LOADED: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    static DELETE_GL_OBJECTS: Cell<bool> = const { Cell::new(true) };
+}
+
+fn delete_gl_objects(delete: impl FnOnce()) {
+    if DELETE_GL_OBJECTS.get() {
+        delete();
+    }
+}
 
 #[derive(Debug)]
 pub enum Error {
@@ -90,6 +103,8 @@ pub struct Renderer {
     text_renderer: TextRendererProvider,
     rect_renderer: RectRenderer,
     robustness: bool,
+    background: background::BackgroundRenderer,
+    shader_version: ShaderVersion,
 }
 
 /// Wrapper around gl::GetString with error checking and reporting.
@@ -112,6 +127,20 @@ fn gl_get_string(
 }
 
 impl Renderer {
+    /// Free CPU allocations after losing the owning context. The driver frees its GL objects.
+    pub fn discard(self) {
+        struct RestoreDeletion;
+        impl Drop for RestoreDeletion {
+            fn drop(&mut self) {
+                DELETE_GL_OBJECTS.set(true);
+            }
+        }
+
+        DELETE_GL_OBJECTS.set(false);
+        let _restore = RestoreDeletion;
+        drop(self);
+    }
+
     /// Create a new renderer.
     ///
     /// This will automatically pick between the GLES2 and GLSL3 renderer based on the GPU's
@@ -171,7 +200,24 @@ impl Renderer {
             }
         }
 
-        Ok(Self { text_renderer, rect_renderer, robustness })
+        let shader_version = if use_glsl3 { ShaderVersion::Glsl3 } else { ShaderVersion::Gles2 };
+        Ok(Self {
+            text_renderer,
+            rect_renderer,
+            robustness,
+            background: Default::default(),
+            shader_version,
+        })
+    }
+
+    pub fn draw_background(&mut self, config: &Background, size: &SizeInfo, color: Rgb) {
+        if self.background.draw(config, size, color, self.shader_version) {
+            self.set_viewport(size);
+        }
+    }
+
+    pub fn invalidate_background(&mut self) {
+        self.background.invalidate();
     }
 
     pub fn draw_cells<I: Iterator<Item = RenderableCell>>(
@@ -367,6 +413,9 @@ impl GlExtensions {
             let extensions = gl::GetString(gl::EXTENSIONS);
 
             if extensions.is_null() {
+                // Core profiles reject GetString(GL_EXTENSIONS); consume that error before
+                // subsequent GL operations check their own result.
+                gl::GetError();
                 let mut extensions_number = 0;
                 gl::GetIntegerv(gl::NUM_EXTENSIONS, &mut extensions_number);
 

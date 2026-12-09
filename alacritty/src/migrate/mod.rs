@@ -76,6 +76,11 @@ fn migrate_config<'a>(
         let new_path = yaml::migrate(options, path, recursion_limit, prefix)?;
         return Ok(Migration::Yaml((path, new_path)));
     }
+    if suffix == "lua" {
+        return Err(
+            "Lua files use the current configuration format and do not need migration".into()
+        );
+    }
 
     // TOML only does renames, so return early if they are disabled.
     if options.skip_renames {
@@ -151,6 +156,10 @@ fn migrate_imports(
     // Migrate each import.
     for import in imports.into_iter().filter_map(|item| item.as_str()) {
         let normalized_path = config::normalize_import(path, import);
+
+        if normalized_path.extension().is_some_and(|extension| extension == "lua") {
+            continue;
+        }
 
         if !normalized_path.exists() {
             if options.dry_run {

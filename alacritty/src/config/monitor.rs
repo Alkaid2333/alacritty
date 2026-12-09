@@ -38,12 +38,16 @@ impl ConfigMonitor {
 
         // Calculate the hash for the unmodified list of paths.
         let watched_hash = Self::hash_paths(&paths);
+        let primary_path = paths[0].clone();
 
         // Exclude char devices like `/dev/null`, sockets, and so on, by checking that file type is
         // a regular file.
         paths.retain(|path| {
             // Call `metadata` to resolve symbolic links.
-            path.metadata().is_ok_and(|metadata| metadata.file_type().is_file())
+            match path.metadata() {
+                Ok(metadata) => metadata.file_type().is_file(),
+                Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+            }
         });
 
         // Canonicalize paths, keeping the base paths for symlinks.
@@ -115,9 +119,14 @@ impl ConfigMonitor {
                         EventKind::Other if event.info() == Some("shutdown") => break,
                         // Ignore when config file is moved as it's equivalent to deletion.
                         // Some editors trigger this as they move the file as part of saving.
-                        EventKind::Modify(ModifyKind::Name(
-                            RenameMode::From | RenameMode::Both,
-                        )) => (),
+                        EventKind::Modify(ModifyKind::Name(RenameMode::From)) => (),
+                        EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => {
+                            let mut event = event;
+                            if event.paths.len() == 2 {
+                                event.paths.remove(0);
+                            }
+                            received_events.push(event);
+                        },
                         EventKind::Any
                         | EventKind::Create(_)
                         | EventKind::Modify(_)
@@ -136,7 +145,8 @@ impl ConfigMonitor {
                             .any(|path| paths.contains(&path))
                         {
                             // Always reload the primary configuration file.
-                            let event = Event::new(EventType::ConfigReload(paths[0].clone()), None);
+                            let event =
+                                Event::new(EventType::ConfigReload(primary_path.clone()), None);
                             let _ = event_proxy.send_event(event);
                         }
                     },
@@ -172,7 +182,7 @@ impl ConfigMonitor {
     /// This checks the supplied list of files against the monitored files to determine if a
     /// restart is necessary.
     pub fn needs_restart(&self, files: &[PathBuf]) -> bool {
-        Self::hash_paths(files).is_none_or(|hash| Some(hash) == self.watched_hash)
+        Self::hash_paths(files).is_none_or(|hash| Some(hash) != self.watched_hash)
     }
 
     /// Generate the hash for a list of paths.

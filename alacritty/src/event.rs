@@ -265,6 +265,13 @@ impl ApplicationHandler<Event> for Processor {
             info!(target: LOG_TARGET_WINIT, "{event:?}");
         }
 
+        #[cfg(windows)]
+        if matches!(event, WindowEvent::Moved(_)) {
+            if let Some(window_context) = self.windows.get_mut(&window_id) {
+                window_context.monitor_changed();
+            }
+        }
+
         // Ignore all events we do not care about.
         if Self::skip_window_event(&event) {
             return;
@@ -448,6 +455,12 @@ impl ApplicationHandler<Event> for Processor {
                     event_loop.exit();
                 }
             },
+            #[cfg(windows)]
+            (EventType::DisplayChanged, Some(window_id)) => {
+                if let Some(window_context) = self.windows.get_mut(window_id) {
+                    window_context.display_changed();
+                }
+            },
             // NOTE: This event bypasses batching to minimize input latency.
             (EventType::Frame, Some(window_id)) => {
                 if let Some(window_context) = self.windows.get_mut(window_id) {
@@ -565,6 +578,8 @@ pub enum EventType {
     #[cfg(unix)]
     Shutdown,
     Frame,
+    #[cfg(windows)]
+    DisplayChanged,
 }
 
 impl From<TerminalEvent> for EventType {
@@ -1939,6 +1954,8 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                 },
                 #[cfg(unix)]
                 EventType::IpcConfig(_) | EventType::IpcGetConfig(..) | EventType::Shutdown => (),
+                #[cfg(windows)]
+                EventType::DisplayChanged => (),
                 EventType::Message(_)
                 | EventType::ConfigReload(_)
                 | EventType::CreateWindow(_)

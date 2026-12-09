@@ -297,8 +297,8 @@ impl Atlas {
 
 impl Drop for Atlas {
     fn drop(&mut self) {
-        unsafe {
+        crate::renderer::delete_gl_objects(|| unsafe {
             gl::DeleteTextures(1, &self.id);
-        }
+        });
     }
 }
