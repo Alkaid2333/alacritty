@@ -162,13 +162,16 @@ This section documents the *[window.background]* table.
 	string disables the image. The regular terminal background fills any
 	uncovered area.
 
-*fit* = _"Stretch"_ | _"Cover"_ | _"Contain"_ | _"Custom"_
+*fit* = _"Stretch"_ | _"Cover"_ | _"Contain"_ | _"FitWidth"_ | _"FitHeight"_ | _"Custom"_
 
 	_Stretch_ matches both window dimensions. _Cover_ preserves the aspect
 	ratio and fills the window, cropping any excess. _Contain_ preserves
-	the aspect ratio and fits the entire image. _Custom_ starts from the
-	image's original size in physical pixels and applies _stretch_ and
-	_scale_. The image placement is recalculated when the window resizes.
+	the aspect ratio and fits the entire image. _FitWidth_ and _FitHeight_
+	match the selected dimension and center the image while preserving its
+	aspect ratio. The other dimension may be cropped or leave uncovered
+	space. _Custom_ starts from the image's original size in physical pixels
+	and applies _stretch_ and _scale_. The image placement is recalculated
+	when the window resizes.
 	Default: _"Cover"_.
 
 	The legacy _"Center"_ value still centers the image at its original
@@ -181,15 +184,16 @@ This section documents the *[window.background]* table.
 
 *scale* = _<float>_
 
-	Uniform scaling factor for _"Custom"_, from _0.01_ to _100.0_.
-	Default: _1.0_.
+	Uniform scaling factor from _0.01_ to _100.0_. With _"FitWidth"_ and
+	_"FitHeight"_, it multiplies the fitted size around the image center.
+	With _"Custom"_, it multiplies the size after _stretch_. Default: _1.0_.
 
 *offset* = { x = _<integer>_, y = _<integer>_ }
 
-	Position of the image's top-left corner, in physical pixels from the
-	window content area's top-left corner. Positive values move the image
-	right and down. With the legacy _"Center"_ value, the offsets apply to
-	the centered position. Default: _{ x = 0, y = 0 }_.
+	Shift in physical pixels from the window content area's top-left corner.
+	With _"FitWidth"_, _"FitHeight"_ and the legacy _"Center"_ value, the
+	offsets apply after the image is centered. Positive values move the
+	image right and down. Default: _{ x = 0, y = 0 }_.
 
 *opacity* = _<float>_
 

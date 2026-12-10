@@ -124,6 +124,8 @@ pub enum BackgroundFit {
     #[default]
     Cover,
     Contain,
+    FitWidth,
+    FitHeight,
     Stretch,
     Custom,
     Center,

@@ -461,6 +461,21 @@ mod tests {
     }
 
     #[test]
+    fn background_axis_fit_modes_deserialize() {
+        for (name, fit) in
+            [("FitWidth", BackgroundFit::FitWidth), ("FitHeight", BackgroundFit::FitHeight)]
+        {
+            let config = format!(
+                "[window.background]\nfit = \"{name}\"\nscale = 1.25\noffset = {{ x = -8, y = 12 }}"
+            );
+            let background = toml::from_str::<UiConfig>(&config).unwrap().window.background;
+            assert_eq!(background.fit, fit);
+            assert_eq!(background.scale, 1.25);
+            assert_eq!((background.offset.x, background.offset.y), (-8, 12));
+        }
+    }
+
+    #[test]
     fn mixed_config_imports_and_background_paths() {
         let dir = tempfile::tempdir().unwrap();
         let main = dir.path().join("alacritty.toml");

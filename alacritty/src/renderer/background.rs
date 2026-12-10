@@ -167,6 +167,14 @@ impl BackgroundBounds {
             BackgroundFit::Stretch => (width, height),
             BackgroundFit::Cover => (iw * sx.max(sy), ih * sx.max(sy)),
             BackgroundFit::Contain => (iw * sx.min(sy), ih * sx.min(sy)),
+            BackgroundFit::FitWidth => {
+                let image_width = width * Self::scale(config.scale);
+                (image_width, image_width * (ih / iw))
+            },
+            BackgroundFit::FitHeight => {
+                let image_height = height * Self::scale(config.scale);
+                (image_height * (iw / ih), image_height)
+            },
             BackgroundFit::Custom => {
                 let scale = Self::scale(config.scale);
                 (
@@ -179,8 +187,10 @@ impl BackgroundBounds {
                 (iw * scale, ih * scale)
             },
         };
-        let (left, top) = if config.fit == BackgroundFit::Center {
-            // Keep the centered placement used by early configurations.
+        let (left, top) = if matches!(
+            config.fit,
+            BackgroundFit::FitWidth | BackgroundFit::FitHeight | BackgroundFit::Center
+        ) {
             ((width - image_width) / 2., (height - image_height) / 2.)
         } else {
             (0., 0.)
@@ -354,6 +364,39 @@ mod tests {
                 let bounds = BackgroundBounds::new(&config, viewport, image);
                 assert_eq!(bounds, BackgroundBounds { left: -12., top: 24., width, height });
             }
+        }
+    }
+
+    #[test]
+    fn axis_fit_matches_the_selected_dimension_and_centers_after_resize() {
+        let image = (400., 200.);
+        for (fit, first, resized) in [
+            (BackgroundFit::FitWidth, (0., 80., 160., 80.), (0., -20., 480., 240.)),
+            (BackgroundFit::FitHeight, (-160., 0., 480., 240.), (40., 0., 400., 200.)),
+        ] {
+            let config = Background { fit, ..Default::default() };
+            for (viewport, (left, top, width, height)) in
+                [((160., 240.), first), ((480., 200.), resized)]
+            {
+                let bounds = BackgroundBounds::new(&config, viewport, image);
+                assert_eq!(bounds, BackgroundBounds { left, top, width, height });
+            }
+        }
+    }
+
+    #[test]
+    fn axis_fit_scales_around_the_center_before_applying_offset() {
+        let image = (400., 200.);
+        let viewport = (160., 240.);
+        for (fit, scale, expected) in [
+            (BackgroundFit::FitWidth, 1.5, (-52., 84., 240., 120.)),
+            (BackgroundFit::FitHeight, 0.5, (-52., 84., 240., 120.)),
+        ] {
+            let config =
+                Background { fit, scale, offset: Delta { x: -12, y: 24 }, ..Default::default() };
+            let (left, top, width, height) = expected;
+            let bounds = BackgroundBounds::new(&config, viewport, image);
+            assert_eq!(bounds, BackgroundBounds { left, top, width, height });
         }
     }
 

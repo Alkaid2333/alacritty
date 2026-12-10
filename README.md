@@ -95,10 +95,14 @@ dim = 0.35
 blur_radius = 8.0
 ```
 
-Choose `Stretch`, `Cover`, `Contain`, or `Custom`. The wallpaper is positioned
-from the top-left of the terminal content area and updates on resize. In `Custom`
-mode, `stretch = { x = 1.2, y = 0.8 }` and `scale = 1.0` multiply the image's
-original size. `opacity` controls how strongly the wallpaper is drawn.
+Choose `Stretch`, `Cover`, `Contain`, or `Custom` to position the wallpaper from
+the top-left of the terminal content area. In `Custom` mode,
+`stretch = { x = 1.2, y = 0.8 }` and `scale = 1.0` multiply the image's original
+size. `FitWidth` and `FitHeight` match the window's width or height while keeping
+the image centered and preserving its aspect ratio. Use `scale` to zoom around
+the center and `offset` to shift the result in physical pixels. Wallpaper
+placement updates on resize. `opacity` controls how strongly the wallpaper is
+drawn.
 
 Paths are relative to the config that declares them. Lua files return a table with
 the same keys as TOML. For example, `local.lua` could contain
