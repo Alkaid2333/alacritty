@@ -77,12 +77,35 @@ On Windows, Alacritty looks in these locations, in order:
 3. `%APPDATA%\alacritty\alacritty.toml`.
 
 Use the main TOML file to organize additional TOML and Lua 5.4 files. Later
-imports override earlier ones, and the main file takes precedence.
+imports override earlier settings, and the main file takes precedence. Lists
+such as keyboard bindings are appended in import order. Each file can be
+live-reloaded when `general.live_config_reload` is enabled.
+
+List the modules in `alacritty.toml`.
 
 ```toml
 [general]
-import = ["theme.toml", "keybindings.toml", "local.lua"]
+import = ["colors/theme.toml", "keybindings.toml", "appearance.toml", "local.lua"]
+```
 
+Define keyboard shortcuts in `keybindings.toml`.
+
+```toml
+[[keyboard.bindings]]
+shortcut = "Ctrl+Shift+C"
+action = "Copy"
+
+[[keyboard.bindings]]
+shortcut = "Ctrl+Shift+V"
+action = "Paste"
+```
+
+Use `Plus` for the plus key, as in `Ctrl+Plus`. The existing `key` and
+`mods` fields also work, including numeric scancodes.
+
+Set the wallpaper in `appearance.toml`.
+
+```toml
 [window.background]
 path = "images/wallpaper.png"
 fit = "Cover"

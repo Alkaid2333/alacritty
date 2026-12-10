@@ -946,10 +946,12 @@ impl<'a> Deserialize<'a> for RawBinding {
     where
         D: Deserializer<'a>,
     {
-        const FIELDS: &[&str] = &["key", "mods", "mode", "action", "chars", "mouse", "command"];
+        const FIELDS: &[&str] =
+            &["key", "shortcut", "mods", "mode", "action", "chars", "mouse", "command"];
 
         enum Field {
             Key,
+            Shortcut,
             Mods,
             Mode,
             Action,
@@ -978,6 +980,7 @@ impl<'a> Deserialize<'a> for RawBinding {
                     {
                         match value.to_ascii_lowercase().as_str() {
                             "key" => Ok(Field::Key),
+                            "shortcut" => Ok(Field::Shortcut),
                             "mods" => Ok(Field::Mods),
                             "mode" => Ok(Field::Mode),
                             "action" => Ok(Field::Action),
@@ -1007,6 +1010,7 @@ impl<'a> Deserialize<'a> for RawBinding {
             {
                 let mut mods: Option<ModifiersState> = None;
                 let mut key: Option<BindingKey> = None;
+                let mut shortcut: Option<String> = None;
                 let mut chars: Option<String> = None;
                 let mut action: Option<Action> = None;
                 let mut mode: Option<BindingMode> = None;
@@ -1043,6 +1047,13 @@ impl<'a> Deserialize<'a> for RawBinding {
                                     )
                                 },
                             }
+                        },
+                        Field::Shortcut => {
+                            if shortcut.is_some() {
+                                return Err(V::Error::duplicate_field("shortcut"));
+                            }
+
+                            shortcut = Some(map.next_value()?);
                         },
                         Field::Mods => {
                             if mods.is_some() {
@@ -1120,7 +1131,29 @@ impl<'a> Deserialize<'a> for RawBinding {
 
                 let mode = mode.unwrap_or_else(BindingMode::empty);
                 let not_mode = not_mode.unwrap_or_else(BindingMode::empty);
-                let mods = mods.unwrap_or_default();
+                let (key, mods) = if let Some(shortcut) = shortcut {
+                    if key.is_some() || mods.is_some() || mouse.is_some() {
+                        return Err(V::Error::custom(
+                            "shortcut cannot be combined with key, mods or mouse",
+                        ));
+                    }
+
+                    let (modifiers, key) = match shortcut.rsplit_once('+') {
+                        Some((modifiers, key)) => {
+                            let mods = ModsWrapper::parse::<V::Error>(modifiers.split('+'))?;
+                            (mods.into_inner(), key.trim())
+                        },
+                        None => (ModifiersState::empty(), shortcut.trim()),
+                    };
+                    if key.is_empty() {
+                        return Err(V::Error::custom("shortcut requires a key; use Plus for +"));
+                    }
+                    let key = BindingKey::deserialize(SerdeValue::String(key.into()))
+                        .map_err(V::Error::custom)?;
+                    (Some(key), modifiers)
+                } else {
+                    (key, mods.unwrap_or_default())
+                };
 
                 let action = match (action, chars, command) {
                     (Some(action @ Action::ViMotion(_)), None, None)
@@ -1204,6 +1237,22 @@ impl ModsWrapper {
     pub fn into_inner(self) -> ModifiersState {
         self.0
     }
+
+    fn parse<'a, E: de::Error>(modifiers: impl IntoIterator<Item = &'a str>) -> Result<Self, E> {
+        let mut result = ModifiersState::empty();
+        for modifier in modifiers {
+            let flag = match modifier.trim().to_ascii_lowercase().as_str() {
+                "command" | "cmd" | "super" | "win" | "meta" => ModifiersState::SUPER,
+                "shift" => ModifiersState::SHIFT,
+                "alt" | "option" => ModifiersState::ALT,
+                "control" | "ctrl" => ModifiersState::CONTROL,
+                "none" => ModifiersState::empty(),
+                _ => return Err(E::invalid_value(Unexpected::Str(modifier), &"a modifier name")),
+            };
+            result.insert(flag);
+        }
+        Ok(Self(result))
+    }
 }
 
 impl<'a> de::Deserialize<'a> for ModsWrapper {
@@ -1224,19 +1273,7 @@ impl<'a> de::Deserialize<'a> for ModsWrapper {
             where
                 E: de::Error,
             {
-                let mut res = ModifiersState::empty();
-                for modifier in value.split('|') {
-                    match modifier.trim().to_lowercase().as_str() {
-                        "command" | "super" => res.insert(ModifiersState::SUPER),
-                        "shift" => res.insert(ModifiersState::SHIFT),
-                        "alt" | "option" => res.insert(ModifiersState::ALT),
-                        "control" => res.insert(ModifiersState::CONTROL),
-                        "none" => (),
-                        _ => return Err(E::invalid_value(Unexpected::Str(modifier), &self)),
-                    }
-                }
-
-                Ok(ModsWrapper(res))
+                ModsWrapper::parse(value.split('|'))
             }
         }
 
@@ -1261,6 +1298,46 @@ mod tests {
                 notmode: BindingMode::empty(),
                 trigger: Default::default(),
             }
+        }
+    }
+
+    #[test]
+    fn shortcut_matches_expanded_binding() {
+        for (shortcut, key, mods) in [
+            ("Ctrl + Shift + C", "C", "Control|Shift"),
+            ("Cmd+Option+NumpadEnter", "NumpadEnter", "Super|Alt"),
+            ("Win+Plus", "Plus", "Super"),
+            ("F12", "F12", "None"),
+        ] {
+            let shorthand = format!(
+                r#"shortcut = "{shortcut}"
+action = "Copy"
+mode = "~Vi""#
+            );
+            let expanded = format!(
+                r#"key = "{key}"
+mods = "{mods}"
+action = "Copy"
+mode = "~Vi""#
+            );
+            let shorthand = toml::from_str::<KeyBinding>(&shorthand).unwrap();
+            let expanded = toml::from_str::<KeyBinding>(&expanded).unwrap();
+            assert_eq!(shorthand, expanded);
+        }
+    }
+
+    #[test]
+    fn shortcut_rejects_invalid_or_conflicting_triggers() {
+        for trigger in [
+            r#"shortcut = "Ctrl+""#,
+            r#"shortcut = "Ctrl++C""#,
+            r#"shortcut = "Unknown+C""#,
+            "shortcut = \"Ctrl+C\"\nkey = \"C\"",
+            "shortcut = \"Ctrl+C\"\nmods = \"Ctrl\"",
+            "shortcut = \"Ctrl+C\"\nmouse = \"Middle\"",
+        ] {
+            let config = format!("{trigger}\naction = \"Copy\"");
+            assert!(toml::from_str::<KeyBinding>(&config).is_err(), "{config}");
         }
     }
 

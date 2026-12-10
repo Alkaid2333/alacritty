@@ -540,6 +540,54 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_bindings_append_in_import_order() {
+        use crate::config::bindings::Action;
+
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("alacritty.toml");
+        fs::write(
+            dir.path().join("bindings.toml"),
+            r#"
+            [[keyboard.bindings]]
+            shortcut = "Ctrl+Shift+C"
+            action = "Copy"
+            "#,
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("bindings.lua"),
+            r#"
+            return { keyboard = { bindings = {
+                { shortcut = "Ctrl+Shift+C", action = "Paste" },
+            } } }
+            "#,
+        )
+        .unwrap();
+        fs::write(
+            &main,
+            r#"
+            [general]
+            import = ["bindings.toml", "bindings.lua"]
+
+            [[keyboard.bindings]]
+            key = "C"
+            mods = "Control|Shift"
+            action = "None"
+            "#,
+        )
+        .unwrap();
+
+        let config = read_config(&main).unwrap();
+        let bindings = config.key_bindings();
+        let actions: Vec<_> = bindings
+            .iter()
+            .filter(|binding| binding.triggers_match(&bindings[0]))
+            .map(|binding| &binding.action)
+            .collect();
+        assert_eq!(actions, [&Action::Copy, &Action::Paste, &Action::None]);
+    }
+
+    #[test]
     fn lua_rejects_invalid_config_and_stops_infinite_loops() {
         let path = Path::new("config.lua");
         for script in [

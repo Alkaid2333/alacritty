@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Notable changes to the `alacritty_terminal` crate are documented in its
 [CHANGELOG](./alacritty_terminal/CHANGELOG.md).
 
+## 0.18.0-lunaire.2
+
+### Packaging
+
+- Build release assets for the repository that owns the release tag
+
+### Added
+
+- Keyboard shortcut notation such as `Ctrl+Shift+C` in TOML and Lua config modules
+- FitWidth and FitHeight wallpaper modes with centered scaling and resize handling
+- Examples for organizing appearance, shortcuts and themes in separate files
+
 ## 0.18.0-lunaire.1
 
 ### Added

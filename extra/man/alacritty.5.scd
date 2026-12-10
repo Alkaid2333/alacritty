@@ -840,13 +840,23 @@ regex         = _"[a-f0-9]{40}|[a-f0-9]{7,8}"_
 
 This section documents the *[keyboard]* table of the configuration file.
 
-*bindings* = [{ *<key>*, *<mods>*, *<mode>*, *<command>* | *<chars>* | *<action>* },]
+*bindings* = [{ (*<key>*, *<mods>* | *<shortcut>*), *<mode>*, *<command>* | *<chars>* | *<action>* },]
 
 	To unset a default binding, you can use the action _"ReceiveChar"_ to remove
 	it or _"None"_ to inhibit any action.
 
 	Multiple keybindings can be triggered by a single key press and will be
-	executed in the order they are defined in.
+	executed in the order they are defined in. Bindings from imported files
+	are appended in import order, followed by bindings in the main file.
+
+	*shortcut* = _"<string>"_
+
+		A key with optional modifiers separated by _+_, such as
+		_"Ctrl+Shift+C"_ or _"F12"_. Spaces around the separator are allowed.
+		Use _"Plus"_ for the plus key, as in _"Ctrl+Plus"_.
+
+		This field replaces both _key_ and _mods_. Use _key_ for numeric
+		scancodes.
 
 	*key* = _"<string>"_
 
@@ -867,7 +877,8 @@ _https://docs.rs/winit/latest/winit/keyboard/enum.Key.html#variant.Dead_
 	*mods* = _"Command"_ | _"Control"_ | _"Option"_ | _"Super"_ | _"Shift"_ | _"Alt"_
 
 		Multiple modifiers can be combined using _|_, like this: _"Control |
-		Shift"_.
+		Shift"_. _Ctrl_ is an alias for _Control_. _Cmd_, _Win_, and _Meta_
+		are aliases for _Super_.
 
 	*mode* = _"AppCursor"_ | _"AppKeypad"_ | _"Search"_ | _"Alt"_ | _"Vi"_
 

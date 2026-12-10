@@ -5,11 +5,25 @@ on:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
 
 env:
-  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: write
+
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prepare draft release
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --draft --verify-tag --title "Alacritty $GITHUB_REF_NAME" --notes-from-tag
+          fi
+
   macos:
+    needs: prepare
     runs-on: macos-latest
 
     steps:
@@ -27,9 +41,10 @@ jobs:
       - name: Upload Application
         run: |
           mv ./target/release/osx/Alacritty.dmg ./Alacritty-${GITHUB_REF##*/}.dmg
-          ./.github/workflows/upload_asset.sh ./Alacritty-${GITHUB_REF##*/}.dmg $GITHUB_TOKEN
+          ./.github/workflows/upload_asset.sh ./Alacritty-${GITHUB_REF##*/}.dmg
 
   windows:
+    needs: prepare
     strategy:
       matrix:
         include:
@@ -54,7 +69,7 @@ jobs:
         run: |
           cp ./target/release/alacritty.exe ./Alacritty-${GITHUB_REF##*/}-${{ matrix.arch }}-portable.exe
           ./.github/workflows/upload_asset.sh \
-            ./Alacritty-${GITHUB_REF##*/}-${{ matrix.arch }}-portable.exe $GITHUB_TOKEN
+            ./Alacritty-${GITHUB_REF##*/}-${{ matrix.arch }}-portable.exe
       - name: Install WiX
         run: dotnet tool install --global wix --version 4.0.5
       - name: Create msi installer
@@ -65,9 +80,10 @@ jobs:
       - name: Upload msi installer
         run: |
           ./.github/workflows/upload_asset.sh \
-            ./Alacritty-${GITHUB_REF##*/}-${{ matrix.arch }}-installer.msi $GITHUB_TOKEN
+            ./Alacritty-${GITHUB_REF##*/}-${{ matrix.arch }}-installer.msi
 
   linux:
+    needs: prepare
     runs-on: ubuntu-latest
 
     steps:
@@ -89,14 +105,14 @@ jobs:
       - name: Upload Assets
         run: |
           mv ./extra/logo/alacritty-term.svg ./Alacritty.svg
-          ./.github/workflows/upload_asset.sh ./Alacritty.svg $GITHUB_TOKEN
-          ./.github/workflows/upload_asset.sh ./alacritty.1.gz $GITHUB_TOKEN
-          ./.github/workflows/upload_asset.sh ./alacritty-msg.1.gz $GITHUB_TOKEN
-          ./.github/workflows/upload_asset.sh ./alacritty.5.gz $GITHUB_TOKEN
-          ./.github/workflows/upload_asset.sh ./alacritty-bindings.5.gz $GITHUB_TOKEN
-          ./.github/workflows/upload_asset.sh ./alacritty-escapes.7.gz $GITHUB_TOKEN
-          ./.github/workflows/upload_asset.sh ./extra/completions/alacritty.bash $GITHUB_TOKEN
-          ./.github/workflows/upload_asset.sh ./extra/completions/alacritty.fish $GITHUB_TOKEN
-          ./.github/workflows/upload_asset.sh ./extra/completions/_alacritty $GITHUB_TOKEN
-          ./.github/workflows/upload_asset.sh ./extra/linux/Alacritty.desktop $GITHUB_TOKEN
-          ./.github/workflows/upload_asset.sh ./extra/alacritty.info $GITHUB_TOKEN
+          ./.github/workflows/upload_asset.sh ./Alacritty.svg
+          ./.github/workflows/upload_asset.sh ./alacritty.1.gz
+          ./.github/workflows/upload_asset.sh ./alacritty-msg.1.gz
+          ./.github/workflows/upload_asset.sh ./alacritty.5.gz
+          ./.github/workflows/upload_asset.sh ./alacritty-bindings.5.gz
+          ./.github/workflows/upload_asset.sh ./alacritty-escapes.7.gz
+          ./.github/workflows/upload_asset.sh ./extra/completions/alacritty.bash
+          ./.github/workflows/upload_asset.sh ./extra/completions/alacritty.fish
+          ./.github/workflows/upload_asset.sh ./extra/completions/_alacritty
+          ./.github/workflows/upload_asset.sh ./extra/linux/Alacritty.desktop
+          ./.github/workflows/upload_asset.sh ./extra/alacritty.info
