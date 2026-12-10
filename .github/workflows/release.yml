@@ -15,11 +15,17 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Prepare draft release
         run: |
           if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null; then
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              --draft --verify-tag --title "Alacritty $GITHUB_REF_NAME" --notes-from-tag
+            release_flags=(--draft --verify-tag)
+            if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+              release_flags+=(--prerelease)
+            fi
+            git for-each-ref --format='%(contents)' "$GITHUB_REF" | \
+              gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+                --title "Alacritty $GITHUB_REF_NAME" --notes-file - "${release_flags[@]}"
           fi
 
   macos:
