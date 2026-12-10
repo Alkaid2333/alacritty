@@ -200,7 +200,7 @@ This section documents the *[window.background]* table.
 	Image opacity from _0.0_ to _1.0_. It applies over the configured terminal
 	background and respects the PNG alpha channel. Default: _1.0_.
 
-### MASK
+## BACKGROUND MASK
 
 This section documents the *[window.background.mask]* table.
 

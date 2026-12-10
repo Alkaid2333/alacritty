@@ -30,20 +30,21 @@ jobs:
 
   macos:
     needs: prepare
-    runs-on: macos-latest
+    runs-on: macos-15-intel
 
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
         run: brew install scdoc
-      - name: Install ARM target
-        run: rustup update && rustup target add aarch64-apple-darwin && rustup target add x86_64-apple-darwin
+      - name: Install Rust targets
+        run: rustup update && rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Test
         run: cargo test --release --target=x86_64-apple-darwin
-      - name: Build ARM
-        run: cargo build --release --target=aarch64-apple-darwin
       - name: Make DMG
-        run: make dmg-universal
+        run: |
+          make dmg-universal
+          lipo target/release/osx/Alacritty.app/Contents/MacOS/alacritty -verify_arch x86_64 arm64
+          hdiutil verify target/release/osx/Alacritty.dmg
       - name: Upload Application
         run: |
           mv ./target/release/osx/Alacritty.dmg ./Alacritty-${GITHUB_REF##*/}.dmg
@@ -102,6 +103,7 @@ jobs:
       - name: Test
         run: cargo test --release
       - name: Generate manpages
+        shell: bash
         run: |
           scdoc < extra/man/alacritty.1.scd | gzip -c > "./alacritty.1.gz"
           scdoc < extra/man/alacritty-msg.1.scd | gzip -c > "./alacritty-msg.1.gz"
