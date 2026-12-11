@@ -135,21 +135,18 @@ pub fn load(options: &mut Options) -> UiConfig {
     //  - Config path + CLI overrides
     //  - CLI overrides
     //  - Default
-    let mut config = config_path
-        .as_ref()
-        .and_then(|config_path| load_from(config_path).ok())
-        .unwrap_or_else(|| {
+    let mut paths = Vec::new();
+    let mut config = match config_path {
+        Some(path) => load_from(&path, &mut paths).unwrap_or_else(|_| {
             let mut config = UiConfig::default();
-            match config_path {
-                Some(config_path) => {
-                    config
-                        .config_paths
-                        .push(std::path::absolute(&config_path).unwrap_or(config_path));
-                },
-                None => info!(target: LOG_TARGET_CONFIG, "No config file found; using default"),
-            }
+            config.config_paths = paths;
             config
-        });
+        }),
+        None => {
+            info!(target: LOG_TARGET_CONFIG, "No config file found; using default");
+            UiConfig::default()
+        },
+    };
 
     after_loading(&mut config, options);
 
@@ -157,11 +154,15 @@ pub fn load(options: &mut Options) -> UiConfig {
 }
 
 /// Attempt to reload the configuration file.
-pub fn reload(config_path: &Path, options: &mut Options) -> Result<UiConfig> {
+pub fn reload(
+    config_path: &Path,
+    options: &mut Options,
+    paths: &mut Vec<PathBuf>,
+) -> Result<UiConfig> {
     debug!("Reloading configuration file: {config_path:?}");
 
     // Load config, propagating errors.
-    let mut config = load_from(config_path)?;
+    let mut config = load_from(config_path, paths)?;
 
     after_loading(&mut config, options);
 
@@ -182,8 +183,8 @@ fn after_loading(config: &mut UiConfig, options: &mut Options) {
 }
 
 /// Load configuration file and log errors.
-fn load_from(path: &Path) -> Result<UiConfig> {
-    match read_config(path) {
+fn load_from(path: &Path, paths: &mut Vec<PathBuf>) -> Result<UiConfig> {
+    match read_config(path, paths) {
         Ok(config) => Ok(config),
         Err(Error::Io(io)) if io.kind() == io::ErrorKind::NotFound => {
             error!(target: LOG_TARGET_CONFIG, "Unable to load config {path:?}: File not found");
@@ -197,14 +198,14 @@ fn load_from(path: &Path) -> Result<UiConfig> {
 }
 
 /// Deserialize configuration file from path.
-fn read_config(path: &Path) -> Result<UiConfig> {
+fn read_config(path: &Path, config_paths: &mut Vec<PathBuf>) -> Result<UiConfig> {
     let path = std::path::absolute(path)?;
-    let mut config_paths = Vec::new();
-    let config_value = parse_config(&path, &mut config_paths, IMPORT_RECURSION_LIMIT)?;
+    let config = parse_config(&path, config_paths, IMPORT_RECURSION_LIMIT)?;
+    let config_value = apply_hooks(config, config_paths)?;
 
     // Deserialize to concrete type.
     let mut config = UiConfig::deserialize(config_value)?;
-    config.config_paths = config_paths;
+    config.config_paths = config_paths.clone();
 
     Ok(config)
 }
@@ -219,6 +220,63 @@ fn parse_config(
 
     // Deserialize the configuration file.
     let mut config = deserialize_config(path, false)?;
+    normalize_background_path(&mut config, path);
+    if let Some(Value::Array(hooks)) =
+        config.get_mut("general").and_then(|general| general.get_mut("lua_hooks"))
+    {
+        for hook in hooks {
+            if let Some(hook_path) = hook.as_str().filter(|path| !path.is_empty()) {
+                *hook =
+                    Value::String(normalize_import(path, hook_path).to_string_lossy().into_owned());
+            }
+        }
+    }
+
+    let imports = load_imports(&config, path, config_paths, recursion_limit);
+    Ok(serde_utils::merge(imports, config))
+}
+
+fn apply_hooks(mut config: Value, config_paths: &mut Vec<PathBuf>) -> Result<Value> {
+    let Some(hooks) = config
+        .get_mut("general")
+        .and_then(Value::as_table_mut)
+        .and_then(|general| general.remove("lua_hooks"))
+    else {
+        return Ok(config);
+    };
+    let invalid =
+        || Error::Lua(mlua::Error::runtime("general.lua_hooks must be an array of .lua paths"));
+    let Value::Array(hooks) = hooks else { return Err(invalid()) };
+    let start = config_paths.len();
+    for hook in &hooks {
+        let path = Path::new(hook.as_str().ok_or_else(invalid)?);
+        if path.extension().is_none_or(|extension| extension != "lua") {
+            return Err(invalid());
+        }
+        config_paths.push(path.to_owned());
+    }
+    for path in &config_paths[start..] {
+        let result = (|| -> StdResult<Value, Box<dyn std::error::Error>> {
+            let source = fs::read_to_string(path)?;
+            let mut patch = lua::run_hook(path, source.trim_start_matches('\u{FEFF}'), &config)?;
+            if patch.get("import").is_some()
+                || patch.get("general").is_some_and(|general| {
+                    general.get("import").is_some() || general.get("lua_hooks").is_some()
+                })
+            {
+                return Err("a hook cannot change the import or hook list".into());
+            }
+            normalize_background_path(&mut patch, path);
+            Ok(patch)
+        })();
+        let patch = result
+            .map_err(|err| Error::Lua(mlua::Error::runtime(format!("hook {path:?}: {err}"))))?;
+        config = serde_utils::merge(config, patch);
+    }
+    Ok(config)
+}
+
+fn normalize_background_path(config: &mut Value, path: &Path) {
     if let Some(value) = config
         .get_mut("window")
         .and_then(|window| window.get_mut("background"))
@@ -229,10 +287,6 @@ fn parse_config(
                 Value::String(normalize_import(path, image_path).to_string_lossy().into_owned());
         }
     }
-
-    // Merge config with imports.
-    let imports = load_imports(&config, path, config_paths, recursion_limit);
-    Ok(serde_utils::merge(imports, config))
 }
 
 /// Deserialize a configuration file.
@@ -520,7 +574,7 @@ mod tests {
         )
         .unwrap();
 
-        let config = read_config(&main).unwrap();
+        let config = read_config(&main, &mut Vec::new()).unwrap();
         let background = config.window.background;
         assert_eq!(background.path, Some(modules.join("wallpaper.png")));
         assert_eq!(background.fit, BackgroundFit::Custom);
@@ -534,9 +588,52 @@ mod tests {
         fs::write(modules.join("local.lua"), "return { window = { background = { path = '' } } }")
             .unwrap();
         let options = &mut Options::default();
-        let config = reload(&main, options).unwrap();
+        let config = reload(&main, options, &mut Vec::new()).unwrap();
         assert_eq!(config.window.background.path, Some(PathBuf::new()));
         assert_eq!(config.config_paths.len(), 3);
+    }
+
+    #[test]
+    fn lua_hooks_apply_in_order_and_track_reload_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("alacritty.toml");
+        let modules = dir.path().join("modules");
+        fs::create_dir(&modules).unwrap();
+        let first = modules.join("first.lua");
+        let last = dir.path().join("last.lua");
+        fs::write(
+            &main,
+            r#"
+            [general]
+            import = ["modules/style.toml"]
+            lua_hooks = ["last.lua"]
+            [window]
+            opacity = 0.5
+        "#,
+        )
+        .unwrap();
+        fs::write(modules.join("style.toml"), "[general]\nlua_hooks = [\"first.lua\"]").unwrap();
+        fs::write(
+            &first,
+            "return function(c) return { window = { opacity = c.window.opacity + 0.25 } } end",
+        )
+        .unwrap();
+
+        let mut paths = Vec::new();
+        assert!(read_config(&main, &mut paths).is_err());
+        assert!(paths.ends_with(&[first, last.clone()]));
+
+        fs::write(
+            &last,
+            "return function(c) return { window = { opacity = c.window.opacity - 0.125 } } end",
+        )
+        .unwrap();
+        let config = read_config(&main, &mut Vec::new()).unwrap();
+        assert_eq!(config.window.opacity.as_f32(), 0.625);
+        assert_eq!(config.config_paths, paths);
+
+        fs::write(&last, "return function() return { general = { lua_hooks = {} } } end").unwrap();
+        assert!(read_config(&main, &mut Vec::new()).is_err());
     }
 
     #[test]
@@ -577,7 +674,7 @@ mod tests {
         )
         .unwrap();
 
-        let config = read_config(&main).unwrap();
+        let config = read_config(&main, &mut Vec::new()).unwrap();
         let bindings = config.key_bindings();
         let actions: Vec<_> = bindings
             .iter()

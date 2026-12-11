@@ -365,24 +365,32 @@ impl ApplicationHandler<Event> for Processor {
                     }
                 }
 
-                // Load config and update each terminal.
-                if let Ok(config) = config::reload(&path, &mut self.cli_options) {
-                    self.config = Rc::new(config);
+                let mut paths = Vec::new();
+                match config::reload(&path, &mut self.cli_options, &mut paths) {
+                    Ok(config) => {
+                        self.config = Rc::new(config);
+                        for window in self.windows.values_mut() {
+                            window.update_config(self.config.clone());
+                        }
+                    },
+                    Err(_) => {
+                        // Keep watching both the current configuration and the files needed
+                        // to retry the failed reload when an editor saves a correction.
+                        for active_path in &self.config.config_paths {
+                            if !paths.contains(active_path) {
+                                paths.push(active_path.clone());
+                            }
+                        }
+                    },
+                }
 
-                    // Restart config monitor if imports changed.
-                    if let Some(monitor) = self.config_monitor.take() {
-                        let paths = &self.config.config_paths;
-                        self.config_monitor = if monitor.needs_restart(paths) {
-                            monitor.shutdown();
-                            ConfigMonitor::new(paths.clone(), self.proxy.clone())
-                        } else {
-                            Some(monitor)
-                        };
-                    }
-
-                    for window_context in self.windows.values_mut() {
-                        window_context.update_config(self.config.clone());
-                    }
+                if let Some(monitor) = self.config_monitor.take() {
+                    self.config_monitor = if monitor.needs_restart(&paths) {
+                        monitor.shutdown();
+                        ConfigMonitor::new(paths, self.proxy.clone())
+                    } else {
+                        Some(monitor)
+                    };
                 }
             },
             // Create a new terminal window.

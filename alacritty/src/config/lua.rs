@@ -10,6 +10,24 @@ const INSTRUCTION_INTERVAL: u32 = 10_000;
 const MAX_TABLE_DEPTH: usize = 32;
 
 pub fn deserialize(path: &Path, source: &str) -> Result<TomlValue> {
+    table_value(
+        config_lua()?
+            .load(source)
+            .set_name(path.to_string_lossy())
+            .set_mode(ChunkMode::Text)
+            .eval()?,
+    )
+}
+
+pub fn run_hook(path: &Path, source: &str, config: &TomlValue) -> Result<TomlValue> {
+    let lua = config_lua()?;
+    let hook: mlua::Function =
+        lua.load(source).set_name(path.to_string_lossy()).set_mode(ChunkMode::Text).eval()?;
+    let input = to_lua(&lua, config, MAX_TABLE_DEPTH)?;
+    table_value(hook.call(input)?)
+}
+
+fn config_lua() -> Result<Lua> {
     let libraries = StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8;
     let lua = Lua::new_with(libraries, LuaOptions::default())?;
     lua.set_memory_limit(MEMORY_LIMIT)?;
@@ -29,11 +47,10 @@ pub fn deserialize(path: &Path, source: &str) -> Result<TomlValue> {
         Ok(VmState::Continue)
     })?;
 
-    let value = lua
-        .load(source)
-        .set_name(path.to_string_lossy())
-        .set_mode(ChunkMode::Text)
-        .eval::<Table>()?;
+    Ok(lua)
+}
+
+fn table_value(value: Table) -> Result<TomlValue> {
     let mut budget = MEMORY_LIMIT;
     let value = convert(Value::Table(value), MAX_TABLE_DEPTH, &mut budget)?;
     if value.is_table() {
@@ -41,6 +58,31 @@ pub fn deserialize(path: &Path, source: &str) -> Result<TomlValue> {
     } else {
         Err(Error::runtime("configuration must return a table with string keys"))
     }
+}
+
+fn to_lua(lua: &Lua, value: &TomlValue, depth: usize) -> Result<Value> {
+    Ok(match value {
+        TomlValue::Boolean(value) => Value::Boolean(*value),
+        TomlValue::Integer(value) => Value::Integer(*value),
+        TomlValue::Float(value) => Value::Number(*value),
+        TomlValue::String(value) => Value::String(lua.create_string(value)?),
+        TomlValue::Datetime(value) => Value::String(lua.create_string(value.to_string())?),
+        TomlValue::Array(values) if depth > 0 => {
+            let table = lua.create_table_with_capacity(values.len(), 0)?;
+            for (index, value) in values.iter().enumerate() {
+                table.raw_set(index + 1, to_lua(lua, value, depth - 1)?)?;
+            }
+            Value::Table(table)
+        },
+        TomlValue::Table(values) if depth > 0 => {
+            let table = lua.create_table_with_capacity(0, values.len())?;
+            for (key, value) in values {
+                table.raw_set(key.as_str(), to_lua(lua, value, depth - 1)?)?;
+            }
+            Value::Table(table)
+        },
+        _ => return Err(Error::runtime("Lua configuration table nesting limit exceeded")),
+    })
 }
 
 fn convert(value: Value, depth: usize, budget: &mut usize) -> Result<TomlValue> {
