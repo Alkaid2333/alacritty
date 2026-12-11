@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kitty 图像协议探索 · Alacritty</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.65 system-ui, "Microsoft YaHei", sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #111821; color: #e7eef6; }
+  main { max-width: 55rem; padding: clamp(1rem, 6vw, 3.6rem); margin: auto; }
+  h1 { font-size: clamp(2rem, 6vw, 3.3rem); line-height: 1.15; margin: 0; }
+  h2 { line-height: 1.25; margin: 0 0 .7rem; }
+  section { border-top: 1px solid #394859; margin-top: 1.8rem; padding-top: 1.3rem; }
+  code, a { color: #a6dec9; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
+  input, button { font: inherit; max-width: 100%; }
+  input[type=number] { width: 4rem; }
+  button { background: #1e3f38; color: inherit; padding: .3rem .6rem; border: 1px solid #a6dec9; border-radius: .35rem; }
+  button:disabled { opacity: .45; }
+  figure { background: #192432; margin: .75rem 0; padding: .8rem; border-radius: .45rem; }
+  img { display: block; max-width: 100%; max-height: 15rem; }
+  pre { overflow: auto; background: #0c121b; padding: .65rem; border-radius: .35rem; }
+  li + li { margin-top: .5rem; }
+  output, .muted { color: #a9b8c9; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Kitty 图像协议探索</h1>
+  <p>生成可嵌入终端网格的 PNG 数据流，并检查图像分块和放置参数。</p>
+
+  <section aria-labelledby="generate">
+    <h2 id="generate">生成数据流</h2>
+    <div class="controls">
+      <label>PNG <input id="source" type="file" accept=".png,image/png"></label>
+      <label>列 <input id="columns" type="number" min="1" max="80" value="16" required></label>
+      <label>行 <input id="lines" type="number" min="1" max="48" value="6" required></label>
+      <button id="download" disabled>下载字节流</button>
+    </div>
+    <p><output id="status" aria-live="polite">正在生成示例 PNG…</output></p>
+    <figure>
+      <img id="preview" alt="将嵌入终端的源图">
+      <pre id="frames" aria-label="协议帧预览"></pre>
+    </figure>
+    <p class="muted">浏览器在本地处理文件。在支持该协议的终端中运行 <code>cat kitty-image.bin</code>。Windows 也可以用 <code>python -c "import sys; sys.stdout.buffer.write(open('kitty-image.bin', 'rb').read())"</code> 逐字节发送。</p>
+  </section>
+
+  <section>
+    <h2>传输与放置</h2>
+    <ol>
+      <li>能力查询使用 <code>a=q,t=d,f=24,s=1,v=1,i=31;AAAA</code>。紧接着发送 <code>ESC[c</code>，用设备属性回复判断终端是否跳过了图像查询。</li>
+      <li>使用 <code>ESC_G</code> 开启 APC 帧，以 <code>ESC</code> 和反斜杠结束。<code>a=T,t=d,f=100</code> 表示发送并显示 Base64 PNG。<code>c</code> 和 <code>r</code> 指定网格范围，<code>C=1</code> 保持光标位置。</li>
+      <li>每块最多 4096 个 Base64 字符。第一块携带图像和放置参数，后续帧只携带 <code>m</code>。<code>m=0</code> 完成传输。<code>q=1</code> 保留错误回复。使用 <code>a=d,d=I,i=…</code> 删除对应图像。</li>
+    </ol>
+    <p><a href="https://sw.kovidgoyal.net/kitty/graphics-protocol/">Kitty 图像协议规范</a></p>
+  </section>
+
+  <section>
+    <h2>Alacritty 集成方案</h2>
+    <ol>
+      <li>在 VTE 输入侧接收 APC 数据，先支持 PTY 直接传输的静态 PNG。分别限制解码尺寸、未完成传输的字节数、解码后的像素内存和每个终端的图像数量。</li>
+      <li>图像 ID 关联像素数据，放置项关联网格锚点和裁剪范围。测试滚动区域、回滚缓冲区、换行重排及备用屏幕切换时的图像生命周期。</li>
+      <li>在 GL 渲染线程上传纹理，按图像层级绘制，将新增、移动和删除位置计入损伤区域。基准测试纯文本输出和高负载图像输出。</li>
+    </ol>
+    <p>首期测试覆盖单块、多块、损坏 PNG、超出配额、擦除、滚动与窗口缩放。Unicode 占位符和动画可以随后按协议能力逐项验证。</p>
+  </section>
+</main>
+<script>
+  'use strict';
+  const source = document.querySelector('#source');
+  const columns = document.querySelector('#columns');
+  const lines = document.querySelector('#lines');
+  const download = document.querySelector('#download');
+  const status = document.querySelector('#status');
+  const preview = document.querySelector('#preview');
+  const frames = document.querySelector('#frames');
+  const esc = String.fromCharCode(27);
+  const slash = String.fromCharCode(92);
+  const id = Math.floor(Math.random() * 0xffffffff) + 1;
+  let image, transfer, previewUrl;
+  let generation = 0;
+
+  function encode(base64, cols, rows) {
+    const packets = [];
+    const labels = [];
+    for (let offset = 0; offset < base64.length; offset += 4096) {
+      const more = Number(offset + 4096 < base64.length);
+      const keys = offset === 0
+        ? 'a=T,t=d,f=100,q=1,C=1,i=' + id + ',c=' + cols + ',r=' + rows + ',m=' + more
+        : 'm=' + more;
+      const data = base64.slice(offset, offset + 4096);
+      packets.push(esc + '_G' + keys + ';' + data + esc + slash);
+      labels.push('ESC_G' + keys + '; [' + data.length + ' 字符] ESC' + slash);
+    }
+    return { packets, labels };
+  }
+
+  function refresh() {
+    transfer = undefined;
+    frames.textContent = '';
+    download.disabled = true;
+    if (!image) return;
+    if (!columns.validity.valid || !lines.validity.valid) {
+      status.textContent = '请输入范围内的行数和列数。';
+      return;
+    }
+    transfer = encode(image.base64, columns.valueAsNumber, lines.valueAsNumber);
+    const shown = transfer.labels.slice(0, 6);
+    if (transfer.labels.length > shown.length) shown.push('…', transfer.labels.at(-1));
+    frames.textContent = shown.join('\n');
+    status.textContent = image.name + ' · ' + image.size + ' 字节 · ' + transfer.packets.length + ' 块';
+    download.disabled = false;
+  }
+
+  async function load(blob, name) {
+    const request = ++generation;
+    image = undefined;
+    refresh();
+    status.textContent = '正在读取 PNG…';
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    preview.removeAttribute('src');
+    try {
+      if (blob.size > 4 * 1024 * 1024) throw new Error('PNG 文件上限为 4 MiB。');
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (![137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => bytes[index] === byte)) {
+        throw new Error('请选择 PNG 文件。');
+      }
+      const parts = [];
+      for (let offset = 0; offset < bytes.length; offset += 16384) {
+        parts.push(String.fromCharCode(...bytes.subarray(offset, offset + 16384)));
+      }
+      if (request !== generation) return;
+      previewUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+      preview.src = previewUrl;
+      image = { name, size: bytes.length, base64: btoa(parts.join('')) };
+      refresh();
+    } catch (error) {
+      if (request === generation) status.textContent = error.message;
+    }
+  }
+
+  source.addEventListener('change', () => {
+    if (source.files[0]) load(source.files[0], source.files[0].name);
+  });
+  for (const input of [columns, lines]) input.addEventListener('input', refresh);
+  download.addEventListener('click', () => {
+    if (!transfer) return;
+    const link = document.createElement('a');
+    const url = URL.createObjectURL(new Blob(transfer.packets, { type: 'application/octet-stream' }));
+    link.download = 'kitty-image.bin';
+    link.href = url;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 144;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  const gradient = ctx.createLinearGradient(0, 0, 144, 64);
+  gradient.addColorStop(0, '#38598b');
+  gradient.addColorStop(1, '#287763');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 144, 64);
+  ctx.fillStyle = '#e7eef6';
+  ctx.font = 'bold 20px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('Kitty PNG', 72, 39);
+  canvas.toBlob(blob => {
+    if (blob && generation === 0) load(blob, '示例 PNG');
+  }, 'image/png');
+</script>
+</body>
+</html>
