@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::io;
+use std::rc::Rc;
 
 use log::debug;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -12,7 +13,7 @@ use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, ScreenToCli
 use windows_sys::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
 };
-use windows_sys::Win32::UI::Shell::{DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass};
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     HTCAPTION, HTCLIENT, WM_DISPLAYCHANGE, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY,
     WM_NCHITTEST, WM_WTSSESSION_CHANGE,
@@ -39,13 +40,17 @@ use crate::event::{Event, EventType};
 struct DisplayNotifications {
     proxy: EventLoopProxy<Event>,
     window_id: WindowId,
-    title: Cell<TitleLayout>,
+    title: Rc<Cell<TitleLayout>>,
 }
 
-pub fn watch_display_changes(window: &Window, proxy: EventLoopProxy<Event>) {
+fn watch_display_changes(
+    window: &Window,
+    proxy: EventLoopProxy<Event>,
+    title: Rc<Cell<TitleLayout>>,
+) {
     let RawWindowHandle::Win32(handle) = window.raw_window_handle() else { return };
     let hwnd = handle.hwnd.get() as HWND;
-    let state = Box::into_raw(Box::new(DisplayNotifications { proxy, window_id: window.id(), title: Cell::default() }));
+    let state = Box::into_raw(Box::new(DisplayNotifications { proxy, window_id: window.id(), title }));
 
     // The subclass and its data live on the window thread until WM_NCDESTROY.
     unsafe {
@@ -168,7 +173,7 @@ impl CaptionButton {
 
 pub struct Chrome {
     enabled: bool,
-    layout: TitleLayout,
+    layout: Rc<Cell<TitleLayout>>,
     frame: Option<(u32, u32)>,
     hovered: Option<CaptionButton>,
     pressed: Option<CaptionButton>,
@@ -176,7 +181,11 @@ pub struct Chrome {
 
 impl Chrome {
     pub fn new(enabled: bool) -> Self {
-        Self { enabled, layout: TitleLayout::default(), frame: None, hovered: None, pressed: None }
+        Self { enabled, layout: Rc::default(), frame: None, hovered: None, pressed: None }
+    }
+
+    pub fn watch_display_changes(&self, window: &Window, proxy: EventLoopProxy<Event>) {
+        watch_display_changes(window, proxy, self.layout.clone());
     }
 
     pub fn enabled(&self) -> bool {
@@ -197,10 +206,11 @@ impl Chrome {
     }
 
     pub fn move_pointer(&mut self, x: f64, y: f64) -> (bool, bool) {
-        let hovered = self.layout.control_at(x, y);
+        let layout = self.layout.get();
+        let hovered = layout.control_at(x, y);
         let redraw = self.hovered != hovered;
         self.hovered = hovered;
-        let inside_bar = (0. ..f64::from(self.layout.height)).contains(&y);
+        let inside_bar = (0. ..f64::from(layout.height)).contains(&y);
         (inside_bar, redraw)
     }
 
@@ -252,18 +262,10 @@ impl Chrome {
             width,
             button_width: (46. * scale).round().min(width / 3.),
         };
-        if layout != self.layout {
-            self.layout = layout;
+        if layout != self.layout.get() {
+            self.layout.set(layout);
             self.hovered = None;
             self.pressed = None;
-            if let RawWindowHandle::Win32(handle) = window.raw_window_handle() {
-                let mut data = 0;
-                unsafe {
-                    if GetWindowSubclass(handle.hwnd.get() as HWND, Some(display_changed), 0, &mut data) != 0 {
-                        (*(data as *const DisplayNotifications)).title.set(layout);
-                    }
-                }
-            }
         }
 
         let backdrop = renderer.background_color(&config.window.background, background);
@@ -433,7 +435,7 @@ mod tests {
     #[test]
     fn caption_click_requires_press_and_release_on_the_same_control() {
         let mut chrome = Chrome::new(true);
-        chrome.layout = TitleLayout { width: 300., height: 32., button_width: 40. };
+        chrome.layout.set(TitleLayout { width: 300., height: 32., button_width: 40. });
         chrome.move_pointer(290., 16.);
         assert_eq!(chrome.mouse_input(ElementState::Pressed, true), (true, None));
         chrome.move_pointer(250., 16.);
