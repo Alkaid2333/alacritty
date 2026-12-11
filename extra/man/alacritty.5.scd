@@ -56,6 +56,21 @@ This section documents the *[general]* table of the configuration file.
 	interpreter provides the math, string, table and UTF-8 libraries and limits
 	script memory, instructions and result size. Use the import list to compose files.
 
+*lua_hooks* = [_"<string>"_,]
+
+	Run Lua 5.4 scripts after merging the main file and its imports, before
+	applying command-line overrides. Each script returns a function that
+	receives the current configuration table and returns a table of changes.
+	For example, a script listed in _lua_hooks = ["appearance.lua"]_ can
+	use _return function(config) return { window = { opacity = 0.9 } } end_.
+
+	Relative paths start at the file declaring the hook. Hooks from imports
+	run before hooks from the importing file. Each hook sees earlier changes.
+	Returned values use the import merge rules. To keep the configuration as
+	it is, return an empty table. If live reload is enabled, saving a script
+	reloads the configuration. A script error during reload retains the
+	previous configuration.
+
 *working_directory* = _"<string>"_ | _"None"_
 
 	Directory the shell is started in. When this is unset, or _"None"_, the
