@@ -21,7 +21,7 @@
     <string>MacOSX</string>
   </array>
   <key>CFBundleVersion</key>
-  <string>2</string>
+  <string>3</string>
   <key>CFBundleIconFile</key>
   <string>alacritty.icns</string>
   <key>NSHighResolutionCapable</key>

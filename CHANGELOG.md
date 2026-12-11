@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Notable changes to the `alacritty_terminal` crate are documented in its
 [CHANGELOG](./alacritty_terminal/CHANGELOG.md).
 
+## 0.18.0-lunaire.3
+
+### Added
+
+- Lua configuration hooks that apply after imports and rerun on live reload
+- Experimental Windows borderless windows with a shared terminal and title bar background, centered title, window controls, and configurable DWM corners and stroke
+- Standalone Kitty graphics protocol exploration with PNG transfer and placement examples
+
+### Changed
+
+- Retry Windows renderer recovery after display and remote-session notifications settle
+
 ## 0.18.0-lunaire.2
 
 ### Packaging

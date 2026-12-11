@@ -32,7 +32,7 @@ dependencies = [
 
 [[package]]
 name = "alacritty"
-version = "0.18.0-lunaire.2"
+version = "0.18.0-lunaire.3"
 dependencies = [
  "ahash",
  "alacritty_config",
