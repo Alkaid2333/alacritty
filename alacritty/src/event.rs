@@ -32,6 +32,8 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop, EventLoopProxy};
 use winit::raw_window_handle::HasDisplayHandle;
+#[cfg(windows)]
+use winit::window::CursorIcon;
 use winit::window::WindowId;
 
 use alacritty_terminal::event::{Event as TerminalEvent, EventListener, Notify};
@@ -1869,6 +1871,28 @@ pub struct AccumulatedScroll {
 }
 
 impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
+    fn close_window(&mut self) {
+        self.ctx.window().hold = false;
+        self.ctx.terminal.exit();
+    }
+
+    #[cfg(windows)]
+    fn caption_mouse_input(&mut self, state: ElementState, button: MouseButton) -> bool {
+        use crate::display::windows::CaptionButton;
+
+        let (handled, action) = self.ctx.display.chrome.mouse_input(state, button == MouseButton::Left);
+        if handled {
+            *self.ctx.dirty = true;
+        }
+        match action {
+            Some(CaptionButton::Minimize) => self.ctx.window().set_minimized(true),
+            Some(CaptionButton::Maximize) => self.ctx.window().toggle_maximized(),
+            Some(CaptionButton::Close) => self.close_window(),
+            None => (),
+        }
+        handled
+    }
+
     /// Handle events from winit.
     pub fn handle_event(&mut self, event: WinitEvent<Event>) {
         match event {
@@ -1972,9 +1996,7 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
             WinitEvent::WindowEvent { event, .. } => {
                 match event {
                     WindowEvent::CloseRequested => {
-                        // User asked to close the window, so no need to hold it.
-                        self.ctx.window().hold = false;
-                        self.ctx.terminal.exit();
+                        self.close_window();
                     },
                     WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                         let old_scale_factor =
@@ -2005,10 +2027,25 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                     WindowEvent::ModifiersChanged(modifiers) => self.modifiers_input(modifiers),
                     WindowEvent::MouseInput { state, button, .. } => {
                         self.ctx.window().set_mouse_visible(true);
+                        #[cfg(windows)]
+                        if self.caption_mouse_input(state, button) {
+                            return;
+                        }
                         self.mouse_input(state, button);
                     },
                     WindowEvent::CursorMoved { position, .. } => {
                         self.ctx.window().set_mouse_visible(true);
+                        #[cfg(windows)]
+                        {
+                            let (inside, redraw) = self.ctx.display.chrome.move_pointer(position.x, position.y);
+                            *self.ctx.dirty |= redraw;
+                            if inside {
+                                self.ctx.mouse.inside_text_area = false;
+                                self.ctx.mouse.hint_highlight_dirty = true;
+                                self.ctx.window().set_mouse_cursor(CursorIcon::Default);
+                                return;
+                            }
+                        }
                         self.mouse_moved(position);
                     },
                     WindowEvent::MouseWheel { delta, phase, .. } => {
@@ -2043,6 +2080,8 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                         self.ctx.paste(&(path + " "), true);
                     },
                     WindowEvent::CursorLeft { .. } => {
+                        #[cfg(windows)]
+                        { *self.ctx.dirty |= self.ctx.display.chrome.pointer_left(); }
                         self.ctx.mouse.inside_text_area = false;
 
                         if self.ctx.display().highlighted_hint.is_some() {

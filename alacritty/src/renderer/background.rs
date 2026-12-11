@@ -26,6 +26,27 @@ pub struct BackgroundRenderer {
 }
 
 impl BackgroundRenderer {
+    #[cfg(windows)]
+    pub fn sample_color(&self, config: &Background, base: Rgb) -> Rgb {
+        let Some(image) = self.image.as_ref().filter(|_| self.pipeline.is_some()) else {
+            return base;
+        };
+        let (dim, tint) = match config.mask.effect {
+            BackgroundEffect::None => (0., 0.),
+            BackgroundEffect::FrostedGlass => (0.35, 0.),
+            BackgroundEffect::Mica => (0.45, 0.55),
+        };
+        let dim = config.mask.dim.map_or(dim, |dim| dim.as_f32());
+        let opacity = config.opacity.as_f32();
+        let alpha = image.average[3] / 255.;
+        let blend = |index: usize, component: u8| {
+            let base = f32::from(component);
+            let image = image.average[index] * (1. - dim) * (1. - tint) + base * alpha * tint;
+            (image * opacity + base * (1. - alpha * opacity)).round() as u8
+        };
+        Rgb::new(blend(0, base.r), blend(1, base.g), blend(2, base.b))
+    }
+
     pub fn invalidate(&mut self) {
         self.invalidated = true;
     }
@@ -67,6 +88,8 @@ impl BackgroundRenderer {
 #[derive(Debug)]
 struct Image {
     texture: GLuint,
+    #[cfg(windows)]
+    average: [f32; 4],
     width: f32,
     height: f32,
 }
@@ -110,7 +133,29 @@ impl Image {
             rgba.extend_from_slice(&[premultiply(r), premultiply(g), premultiply(b), a]);
         }
 
-        let mut image = Self { texture: 0, width: frame.width as f32, height: frame.height as f32 };
+        #[cfg(windows)]
+        let average = {
+            // Sample the decoded, premultiplied image once, without GPU readback.
+            let mut sums = [0; 4];
+            for y in 0..16 {
+                let row = ((2 * y + 1) * frame.height as usize / 32) * frame.width as usize;
+                for x in 0..16 {
+                    let column = (2 * x + 1) * frame.width as usize / 32;
+                    let index = (row + column) * 4;
+                    for (sum, channel) in sums.iter_mut().zip(&rgba[index..index + 4]) {
+                        *sum += u32::from(*channel);
+                    }
+                }
+            }
+            sums.map(|sum| sum as f32 / 256.)
+        };
+        let mut image = Self {
+            texture: 0,
+            width: frame.width as f32,
+            height: frame.height as f32,
+            #[cfg(windows)]
+            average,
+        };
         unsafe {
             let mut binding = 0;
             gl::GetIntegerv(gl::TEXTURE_BINDING_2D, &mut binding);

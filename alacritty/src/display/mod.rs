@@ -161,6 +161,9 @@ pub struct SizeInfo<T = f32> {
     /// Vertical window padding.
     padding_y: T,
 
+    /// Padding at the bottom, excluding any client-side title bar.
+    padding_bottom: T,
+
     /// Number of lines in the viewport.
     screen_lines: usize,
 
@@ -177,6 +180,7 @@ impl From<SizeInfo<f32>> for SizeInfo<u32> {
             cell_height: size_info.cell_height as u32,
             padding_x: size_info.padding_x as u32,
             padding_y: size_info.padding_y as u32,
+            padding_bottom: size_info.padding_bottom as u32,
             screen_lines: size_info.screen_lines,
             columns: size_info.columns,
         }
@@ -224,6 +228,11 @@ impl<T: Clone + Copy> SizeInfo<T> {
     pub fn padding_y(&self) -> T {
         self.padding_y
     }
+
+    #[inline]
+    pub fn padding_bottom(&self) -> T {
+        self.padding_bottom
+    }
 }
 
 impl SizeInfo<f32> {
@@ -255,9 +264,18 @@ impl SizeInfo<f32> {
             cell_height,
             padding_x: padding_x.floor(),
             padding_y: padding_y.floor(),
+            padding_bottom: padding_y.floor(),
             screen_lines,
             columns,
         }
+    }
+
+    /// Add a client-side title bar above the existing grid.
+    #[cfg(windows)]
+    fn with_title_bar(mut self, height: f32) -> Self {
+        self.height += height;
+        self.padding_y += height;
+        self
     }
 
     #[inline]
@@ -396,6 +414,9 @@ pub struct Display {
     context: ManuallyDrop<PossiblyCurrentContext>,
     renderer_reset_pending: bool,
 
+    #[cfg(windows)]
+    pub chrome: windows::Chrome,
+
     glyph_cache: GlyphCache,
     meter: Meter,
 }
@@ -420,9 +441,17 @@ impl Display {
         let metrics = glyph_cache.font_metrics();
         let (cell_width, cell_height) = compute_cell_size(config, &metrics);
 
+        #[cfg(windows)]
+        let chrome = windows::Chrome::new(config.window.borderless.enabled);
+
         // Resize the window to account for the user configured size.
         if let Some(dimensions) = config.window.dimensions() {
-            let size = window_size(config, dimensions, cell_width, cell_height, scale_factor);
+            #[allow(unused_mut)]
+            let mut size = window_size(config, dimensions, cell_width, cell_height, scale_factor);
+            #[cfg(windows)]
+            if config.window.fullscreen().is_none() {
+                size.height += chrome.height(&window, &config.window.borderless, f32::MAX) as u32;
+            }
             window.request_inner_size(size);
         }
 
@@ -448,16 +477,28 @@ impl Display {
         let padding = config.window.padding(window.scale_factor as f32);
         let viewport_size = window.inner_size();
 
+        #[cfg(windows)]
+        let title_height = if config.window.fullscreen().is_some() {
+            0.
+        } else {
+            chrome.height(&window, &config.window.borderless, viewport_size.height as f32)
+        };
+        #[cfg(not(windows))]
+        let title_height = 0.;
+
         // Create new size with at least one column and row.
         let size_info = SizeInfo::new(
             viewport_size.width as f32,
-            viewport_size.height as f32,
+            viewport_size.height as f32 - title_height,
             cell_width,
             cell_height,
             padding.0,
             padding.1,
             config.window.dynamic_padding && config.window.dimensions().is_none(),
         );
+
+        #[cfg(windows)]
+        let size_info = size_info.with_title_bar(title_height);
 
         info!("Cell size: {cell_width} x {cell_height}");
         info!("Padding: {} x {}", size_info.padding_x(), size_info.padding_y());
@@ -524,6 +565,8 @@ impl Display {
             renderer_preference: config.debug.renderer,
             surface: Some(surface),
             renderer_reset_pending: false,
+            #[cfg(windows)]
+            chrome,
             colors: List::from(&config.colors),
             frame_timer: FrameTimer::new(),
             raw_window_handle,
@@ -719,15 +762,25 @@ impl Display {
 
         let padding = config.window.padding(self.window.scale_factor as f32);
 
+        #[cfg(windows)]
+        let title_height = self.chrome.height(&self.window, &config.window.borderless, height);
+        #[cfg(not(windows))]
+        let title_height = 0.;
+
         let mut new_size = SizeInfo::new(
             width,
-            height,
+            height - title_height,
             cell_width,
             cell_height,
             padding.0,
             padding.1,
             config.window.dynamic_padding,
         );
+
+        #[cfg(windows)]
+        {
+            new_size = new_size.with_title_bar(title_height);
+        }
 
         // Update number of column/lines in the viewport.
         let search_active = search_state.history_index.is_some();
@@ -1045,6 +1098,12 @@ impl Display {
             self.draw_hyperlink_preview(config, cursor_point, display_offset);
         }
 
+        #[cfg(windows)]
+        self.chrome.draw(
+            &self.window, config, &self.size_info, &mut self.renderer, &mut self.glyph_cache,
+            background_color,
+        );
+
         // Notify winit that we're about to present.
         self.window.pre_present_notify();
 
@@ -1081,6 +1140,11 @@ impl Display {
     /// Update to a new configuration.
     pub fn update_config(&mut self, config: &UiConfig) {
         self.renderer.invalidate_background();
+        #[cfg(windows)]
+        if self.chrome.enabled() {
+            self.pending_update.dirty = true;
+            self.chrome.invalidate();
+        }
         self.damage_tracker.frame().mark_fully_damaged();
         self.damage_tracker.debug = config.debug.highlight_damage;
         self.visual_bell.update_config(&config.bell);

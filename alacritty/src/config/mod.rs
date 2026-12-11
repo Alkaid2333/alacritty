@@ -515,6 +515,26 @@ mod tests {
     }
 
     #[test]
+    fn borderless_settings_preserve_defaults() {
+        let config: UiConfig = toml::from_str(r##"
+            [window.borderless]
+            enabled = true
+            corners = "Small"
+            border_color = "#8290ab"
+
+            [window.borderless.title_bar]
+            height = 40
+            show_title = false
+        "##).unwrap();
+        let frame = config.window.borderless;
+        assert!(frame.enabled && frame.border);
+        assert_eq!(frame.corners, window::BorderlessCorners::Small);
+        assert_eq!(frame.border_color, Some(crate::display::color::Rgb::new(130, 144, 171)));
+        assert_eq!(frame.title_bar.height, 40);
+        assert!(!frame.title_bar.show_title);
+    }
+
+    #[test]
     fn background_axis_fit_modes_deserialize() {
         for (name, fit) in
             [("FitWidth", BackgroundFit::FitWidth), ("FitHeight", BackgroundFit::FitHeight)]

@@ -325,7 +325,8 @@ impl Window {
         let icon = winit::window::Icon::from_resource(IDI_ICON, None);
 
         WinitWindow::default_attributes()
-            .with_decorations(window_config.decorations != Decorations::None)
+            .with_decorations(!window_config.borderless.enabled && window_config.decorations != Decorations::None)
+            .with_undecorated_shadow(window_config.borderless.enabled)
             .with_window_icon(icon.as_ref().ok().cloned())
             .with_taskbar_icon(icon.ok())
     }
@@ -425,6 +426,16 @@ impl Window {
         } else {
             self.window.set_fullscreen(None);
         }
+    }
+
+    #[cfg(windows)]
+    pub fn is_fullscreen(&self) -> bool {
+        self.window.fullscreen().is_some()
+    }
+
+    #[cfg(windows)]
+    pub fn is_maximized(&self) -> bool {
+        self.window.is_maximized()
     }
 
     pub fn current_monitor(&self) -> Option<MonitorHandle> {
