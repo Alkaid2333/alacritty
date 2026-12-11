@@ -240,7 +240,7 @@ impl WindowContext {
 
         #[cfg(windows)]
         let monitor = {
-            crate::display::windows::watch_display_changes(&display.window, display_proxy);
+            display.chrome.watch_display_changes(&display.window, display_proxy);
             display.window.current_monitor()
         };
 
