@@ -469,6 +469,23 @@ impl ApplicationHandler<Event> for Processor {
             (EventType::DisplayChanged, Some(window_id)) => {
                 if let Some(window_context) = self.windows.get_mut(window_id) {
                     window_context.display_changed();
+
+                    // The desktop compositor can still be switching outputs during notification.
+                    // Rebuild once more after the last display or session event.
+                    let timer = TimerId::new(Topic::DisplayRecovery, *window_id);
+                    self.scheduler.unschedule(timer);
+                    self.scheduler.schedule(
+                        Event::new(EventType::DisplaySettled, *window_id),
+                        Duration::from_millis(500),
+                        false,
+                        timer,
+                    );
+                }
+            },
+            #[cfg(windows)]
+            (EventType::DisplaySettled, Some(window_id)) => {
+                if let Some(window_context) = self.windows.get_mut(window_id) {
+                    window_context.display_changed();
                 }
             },
             // NOTE: This event bypasses batching to minimize input latency.
@@ -590,6 +607,8 @@ pub enum EventType {
     Frame,
     #[cfg(windows)]
     DisplayChanged,
+    #[cfg(windows)]
+    DisplaySettled,
 }
 
 impl From<TerminalEvent> for EventType {
@@ -1987,7 +2006,7 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                 #[cfg(unix)]
                 EventType::IpcConfig(_) | EventType::IpcGetConfig(..) | EventType::Shutdown => (),
                 #[cfg(windows)]
-                EventType::DisplayChanged => (),
+                EventType::DisplayChanged | EventType::DisplaySettled => (),
                 EventType::Message(_)
                 | EventType::ConfigReload(_)
                 | EventType::CreateWindow(_)
