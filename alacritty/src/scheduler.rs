@@ -30,6 +30,8 @@ pub enum Topic {
     BlinkTimeout,
     Frame,
     RendererRetry,
+    #[cfg(windows)]
+    DisplayRecovery,
 }
 
 /// Event scheduled to be emitted at a specific time.
