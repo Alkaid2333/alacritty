@@ -151,6 +151,55 @@ This section documents the *[window]* table of the configuration file.
 
 	Default: _false_
 
+## BORDERLESS (EXPERIMENTAL, WINDOWS)
+
+The *[window.borderless]* table enables a client-rendered title bar over
+the same background as the terminal. The title bar has minimize,
+maximize/restore and close controls. Drag the title bar to move the window
+or double-click it to maximize or restore. Fullscreen hides the title bar.
+
+*enabled* = _true_ | _false_
+
+	Replace standard decorations. Changes require a new window. Default: _false_.
+
+*corners* = _"Round"_ | _"Small"_ | _"Square"_
+
+	Windows 11 corner preference. Default: _"Round"_.
+
+*border* = _true_ | _false_
+
+	Draw the Windows 11 compositor stroke on restored windows. Default: _true_.
+
+*border_color* = _"<color>"_
+
+	Stroke color. When omitted, the color is derived from the wallpaper or terminal background.
+
+## BORDERLESS TITLE BAR
+
+These options belong to *[window.borderless.title_bar]*.
+
+*height* = _<integer>_
+
+	Title bar height in logical pixels, clamped to 24–96. Default: _32_.
+
+*color* = _"<color>"_
+
+	Tint over the shared background. When omitted, the tint is a darker
+	version of the wallpaper or terminal background color.
+
+*foreground* = _"<color>"_
+
+	Title and control color. When omitted, Alacritty chooses light or dark text
+	from the blended tint.
+
+*opacity* = _<float>_
+
+	Tint opacity from 0.0 to 1.0. Default: _0.85_.
+
+*show_title* = _true_ | _false_
+
+	Show the centered window title. Default: _true_.
+
 ## BACKGROUND
 
 This section documents the *[window.background]* table.

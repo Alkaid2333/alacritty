@@ -13,6 +13,7 @@ use alacritty_config_derive::{ConfigDeserialize, SerdeReplace};
 
 use crate::config::LOG_TARGET_CONFIG;
 use crate::config::ui_config::{Delta, Percentage};
+use crate::display::color::Rgb;
 
 /// Default Alacritty name, used for window title and class.
 pub const DEFAULT_NAME: &str = "Alacritty";
@@ -24,6 +25,9 @@ pub struct WindowConfig {
 
     /// Draw the window with title bar / borders.
     pub decorations: Decorations,
+
+    /// Experimental Windows client-side decorations.
+    pub borderless: Borderless,
 
     /// Startup mode.
     pub startup_mode: StartupMode,
@@ -84,12 +88,62 @@ impl Default for WindowConfig {
             identity: Default::default(),
             dimensions: Default::default(),
             decorations: Default::default(),
+            borderless: Default::default(),
             startup_mode: Default::default(),
             dynamic_padding: Default::default(),
             resize_increments: Default::default(),
             decorations_theme_variant: Default::default(),
             option_as_alt: Default::default(),
             level: Default::default(),
+        }
+    }
+}
+
+#[derive(ConfigDeserialize, Serialize, Debug, Clone, PartialEq)]
+pub struct Borderless {
+    pub enabled: bool,
+    pub corners: BorderlessCorners,
+    pub border: bool,
+    pub border_color: Option<Rgb>,
+    pub title_bar: TitleBar,
+}
+
+impl Default for Borderless {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            corners: BorderlessCorners::Round,
+            border: true,
+            border_color: None,
+            title_bar: TitleBar::default(),
+        }
+    }
+}
+
+#[derive(ConfigDeserialize, Serialize, Debug, Copy, Clone, PartialEq, Eq)]
+pub enum BorderlessCorners {
+    Round,
+    Small,
+    Square,
+}
+
+#[derive(ConfigDeserialize, Serialize, Debug, Clone, PartialEq)]
+pub struct TitleBar {
+    pub height: u16,
+    pub color: Option<Rgb>,
+    pub foreground: Option<Rgb>,
+    pub opacity: Percentage,
+    pub show_title: bool,
+}
+
+impl Default for TitleBar {
+    fn default() -> Self {
+        Self {
+            height: 32,
+            color: None,
+            foreground: None,
+            opacity: Percentage::new(0.85),
+            show_title: true,
         }
     }
 }

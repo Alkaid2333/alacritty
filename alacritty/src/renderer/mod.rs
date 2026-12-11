@@ -216,6 +216,11 @@ impl Renderer {
         }
     }
 
+    #[cfg(windows)]
+    pub fn background_color(&self, config: &Background, base: Rgb) -> Rgb {
+        self.background.sample_color(config, base)
+    }
+
     pub fn invalidate_background(&mut self) {
         self.background.invalidate();
     }
@@ -247,6 +252,20 @@ impl Renderer {
         size_info: &SizeInfo,
         glyph_cache: &mut GlyphCache,
     ) {
+        self.draw_string_with_alpha(point, fg, bg, 1., string_chars, size_info, glyph_cache);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_string_with_alpha(
+        &mut self,
+        point: Point<usize>,
+        fg: Rgb,
+        bg: Rgb,
+        bg_alpha: f32,
+        string_chars: impl Iterator<Item = char>,
+        size_info: &SizeInfo,
+        glyph_cache: &mut GlyphCache,
+    ) {
         let mut wide_char_spacer = false;
         let cells = string_chars.enumerate().filter_map(|(i, character)| {
             let flags = if wide_char_spacer {
@@ -265,7 +284,7 @@ impl Renderer {
                 character,
                 extra: None,
                 flags,
-                bg_alpha: 1.0,
+                bg_alpha,
                 fg,
                 bg,
                 underline: fg,
@@ -378,9 +397,9 @@ impl Renderer {
         unsafe {
             gl::Viewport(
                 size.padding_x() as i32,
-                size.padding_y() as i32,
+                size.padding_bottom() as i32,
                 size.width() as i32 - 2 * size.padding_x() as i32,
-                size.height() as i32 - 2 * size.padding_y() as i32,
+                (size.height() as i32 - size.padding_y() as i32 - size.padding_bottom() as i32).max(0),
             );
         }
     }
