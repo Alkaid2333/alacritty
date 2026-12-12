@@ -108,6 +108,20 @@ set of features with high performance.
 
 	Send IPC socket messages (see *alacritty-msg*(1)).
 
+*config generate*
+
+	Write a commented TOML configuration template. An existing configuration is preserved.
+
+*config reset*
+
+	Replace the TOML configuration with the template after saving a backup beside it.
+	Imported files and Lua hooks remain on disk.
+
+	Both template commands support *-c, --config-file* _<CONFIG_FILE>_ to select a
+	TOML path or *--stdout* to print the template. By default, the commands use
+	the discovered TOML file, or create one below *$XDG_CONFIG_HOME/alacritty/*
+	(default *$HOME/.config/alacritty/*).
+
 *migrate*
 
 	Migrate the configuration file.

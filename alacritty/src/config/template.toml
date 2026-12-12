@@ -1,0 +1,209 @@
+# Alacritty Lunaire configuration
+# Uncomment a value to customize it. Optional paths and colors are examples.
+# See `alacritty(5)` or the repository README for platform support and behavior.
+
+# [general]
+# import = ["appearance.toml", "keybindings.toml"]
+# lua_hooks = ["local.lua"]
+# working_directory = "None"
+# live_config_reload = true
+# ipc_socket = true  # Unix only
+
+# [env]
+# EXAMPLE_VARIABLE = "value"
+
+# [window]
+# dimensions = { columns = 0, lines = 0 }
+# position = { x = 0, y = 0 }
+# padding = { x = 0, y = 0 }
+# dynamic_padding = false
+# decorations = "Full"
+# opacity = 1.0
+# blur = false
+# startup_mode = "Windowed"
+# title = "Alacritty"
+# dynamic_title = true
+# class = { instance = "Alacritty", general = "Alacritty" }
+# decorations_theme_variant = "None"
+# resize_increments = false
+# option_as_alt = "None"  # macOS only
+# level = "Normal"
+
+# [window.borderless]  # Windows only
+# enabled = false
+# corners = "Round"
+# corner_radius = 12  # Logical pixels; omit to use corners.
+# border = true
+# border_width = 1
+# border_opacity = 0.55
+# border_gradient = true
+# border_color = "#8290ab"  # Omit to sample the wallpaper.
+
+# [window.borderless.title_bar]
+# height = 32
+# opacity = 0.28
+# gradient = true
+# color = "#303747"  # Omit to sample the wallpaper.
+# foreground = "#ffffff"  # Omit for automatic contrast.
+# show_title = true
+# show_buttons = true
+# button_width = 46
+# button_hover_opacity = 0.13
+# close_hover_color = "#bc2935"
+
+# [window.background]
+# path = "images/wallpaper.png"
+# fit = "Cover"  # Also Contain, Stretch, FitWidth, FitHeight, Center, or Custom.
+# stretch = { x = 1.0, y = 1.0 }
+# scale = 1.0
+# offset = { x = 0, y = 0 }
+# opacity = 1.0
+
+# [window.background.mask]
+# effect = "None"
+# dim = 0.0
+# blur_radius = 6.0
+
+# [scrolling]
+# history = 10000
+# multiplier = 3
+
+# [font]
+# normal = { family = "monospace", style = "Regular" }
+# bold = { style = "Bold" }
+# italic = { style = "Italic" }
+# bold_italic = { style = "Bold Italic" }
+# size = 11.25
+# offset = { x = 0, y = 0 }
+# glyph_offset = { x = 0, y = 0 }
+# builtin_box_drawing = true
+
+# [colors]
+# transparent_background_colors = false
+# draw_bold_text_with_bright_colors = false
+# indexed_colors = [{ index = 16, color = "#ff8800" }]
+
+# [colors.primary]
+# background = "#181818"
+# foreground = "#d8d8d8"
+# dim_foreground = "#828482"
+# bright_foreground = "#f8f8f8"
+
+# [colors.cursor]
+# text = "CellBackground"
+# cursor = "CellForeground"
+
+# [colors.vi_mode_cursor]
+# text = "CellBackground"
+# cursor = "CellForeground"
+
+# [colors.search.matches]
+# foreground = "#181818"
+# background = "#ac4242"
+
+# [colors.search.focused_match]
+# foreground = "#181818"
+# background = "#f4bf75"
+
+# [colors.hints.start]
+# foreground = "#181818"
+# background = "#f4bf75"
+
+# [colors.hints.end]
+# foreground = "#181818"
+# background = "#ac4242"
+
+# [colors.line_indicator]
+# foreground = "#181818"
+# background = "#d8d8d8"
+
+# [colors.footer_bar]
+# foreground = "#181818"
+# background = "#d8d8d8"
+
+# [colors.selection]
+# text = "CellBackground"
+# background = "CellForeground"
+
+# [colors.normal]
+# black = "#181818"
+# red = "#ac4242"
+# green = "#90a959"
+# yellow = "#f4bf75"
+# blue = "#6a9fb5"
+# magenta = "#aa759f"
+# cyan = "#75b5aa"
+# white = "#d8d8d8"
+
+# [colors.bright]
+# black = "#6b6b6b"
+# red = "#c55555"
+# green = "#aac474"
+# yellow = "#feca88"
+# blue = "#82b8c8"
+# magenta = "#c28cb8"
+# cyan = "#93d3c3"
+# white = "#f8f8f8"
+
+# [colors.dim]
+# black = "#0f0f0f"
+# red = "#712b2b"
+# green = "#5f6f3a"
+# yellow = "#a17e4d"
+# blue = "#456877"
+# magenta = "#704d68"
+# cyan = "#4d7770"
+# white = "#8e8e8e"
+
+# [bell]
+# animation = "Linear"
+# duration = 0
+# color = "#ffffff"
+# command = { program = "notify-send", args = ["Alacritty bell"] }
+
+# [selection]
+# semantic_escape_chars = ",│`|:\"' ()[]{}<>\t"
+# save_to_clipboard = false
+
+# [cursor]
+# style = { shape = "Block", blinking = "Off" }
+# vi_mode_style = { shape = "Block", blinking = "Off" }
+# blink_interval = 750
+# blink_timeout = 5
+# unfocused_hollow = true
+# thickness = 0.15
+
+# [terminal]
+# shell = { program = "pwsh", args = ["-NoLogo"] }
+# osc52 = "OnlyCopy"
+
+# [mouse]
+# hide_when_typing = false
+# bindings = [{ mouse = "Middle", mods = "Shift", mode = "~Vi", action = "PasteSelection" }]
+# For another binding, replace action with chars = "text" or command = { program = "example", args = [] }.
+
+# [hints]
+# alphabet = "jfkdls;ahgurieowpq"
+# [[hints.enabled]]
+# regex = 'https?://[^\s]+'
+# hyperlinks = true
+# post_processing = true
+# persist = false
+# action = "Copy"
+# binding = { key = "U", mods = "Control|Shift", mode = "~Vi" }
+# mouse = { enabled = true, mods = "Control" }
+# Use command = { program = "example", args = [] } in place of action to launch a program.
+
+# [keyboard]
+# bindings = [{ shortcut = "Control+Shift+C", action = "Copy" }]
+# A binding can use key and mods in place of shortcut, and can include mode.
+# Replace action with chars = "text" or command = { program = "example", args = [] } to send text or run a program.
+
+# [debug]
+# render_timer = false
+# persistent_logging = false
+# log_level = "Warn"
+# renderer = "None"
+# print_events = false
+# highlight_damage = false
+# prefer_egl = false

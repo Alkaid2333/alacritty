@@ -85,6 +85,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         #[cfg(unix)]
         Some(Subcommands::Msg(options)) => msg(options)?,
         Some(Subcommands::Migrate(options)) => migrate::migrate(options),
+        Some(Subcommands::Config { command }) => {
+            config::template::run(command, options.config_file)?
+        },
         None => alacritty(options)?,
     }
 
