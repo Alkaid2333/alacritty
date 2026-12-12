@@ -417,7 +417,7 @@ pub fn normalize_import(base_config_path: &Path, import_path: impl Into<PathBuf>
     import_path
 }
 
-fn config_home_dir() -> Option<PathBuf> {
+pub(crate) fn config_home_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     if let Some(home) = env::var_os("HOME").map(PathBuf::from).filter(|path| path.is_absolute()) {
         return Some(home);

@@ -3,19 +3,22 @@ use std::io;
 use std::rc::Rc;
 
 use log::debug;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_BORDER_COLOR,
-    DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
+    DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT,
+    DWMWCP_DONOTROUND, DWMWCP_ROUND,
     DWMWCP_ROUNDSMALL, DwmEnableBlurBehindWindow, DwmSetWindowAttribute,
 };
-use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, ScreenToClient};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateRectRgn, CreateRoundRectRgn, DeleteObject, ScreenToClient, SetWindowRgn,
+};
 use windows_sys::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
 };
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    HTCAPTION, HTCLIENT, WM_DISPLAYCHANGE, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY,
+    GetWindowRect, HTCAPTION, HTCLIENT, WM_DISPLAYCHANGE, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY,
     WM_NCHITTEST, WM_WTSSESSION_CHANGE,
     WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT,
     WTS_SESSION_REMOTE_CONTROL,
@@ -29,7 +32,7 @@ use winit::window::WindowId;
 use alacritty_terminal::index::{Column, Point};
 
 use crate::config::UiConfig;
-use crate::config::window::{Borderless, BorderlessCorners};
+use crate::config::window::{Borderless, BorderlessCorners, WindowConfig};
 use crate::display::SizeInfo;
 use crate::display::color::Rgb;
 use crate::display::window::Window;
@@ -144,6 +147,13 @@ struct TitleLayout {
     button_width: f32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Frame {
+    corners: i32,
+    border: u32,
+    region: Option<(i32, i32, i32)>,
+}
+
 impl TitleLayout {
     fn controls_start(self) -> f32 {
         self.width - 3. * self.button_width
@@ -174,7 +184,7 @@ impl CaptionButton {
 pub struct Chrome {
     enabled: bool,
     layout: Rc<Cell<TitleLayout>>,
-    frame: Option<(u32, u32)>,
+    frame: Option<Frame>,
     hovered: Option<CaptionButton>,
     pressed: Option<CaptionButton>,
 }
@@ -188,12 +198,22 @@ impl Chrome {
         watch_display_changes(window, proxy, self.layout.clone());
     }
 
-    pub fn enabled(&self) -> bool {
-        self.enabled
-    }
-
-    pub fn invalidate(&mut self) {
-        self.frame = None;
+    pub fn update_config(&mut self, window: &Window, config: &WindowConfig) -> bool {
+        let enabled = config.borderless.enabled;
+        let changed = self.enabled != enabled;
+        if changed {
+            self.enabled = enabled;
+            self.layout.set(TitleLayout::default());
+            self.hovered = None;
+            self.pressed = None;
+            if !enabled {
+                self.apply_frame(window, Frame {
+                    corners: DWMWCP_DEFAULT, border: DWMWA_COLOR_DEFAULT, region: None,
+                });
+            }
+            window.update_decorations(config);
+        }
+        changed || enabled
     }
 
     pub fn height(&self, window: &Window, config: &Borderless, height: f32) -> f32 {
@@ -254,13 +274,18 @@ impl Chrome {
         }
 
         let config_frame = &config.window.borderless;
+        let title = &config_frame.title_bar;
         let height = size.padding_y() - size.padding_bottom();
         let width = size.width();
         let scale = window.scale_factor as f32;
         let layout = TitleLayout {
             height,
             width,
-            button_width: (46. * scale).round().min(width / 3.),
+            button_width: if title.show_buttons {
+                (f32::from(title.button_width.clamp(16, 128)) * scale).round().min(width / 3.)
+            } else {
+                0.
+            },
         };
         if layout != self.layout.get() {
             self.layout.set(layout);
@@ -268,23 +293,17 @@ impl Chrome {
             self.pressed = None;
         }
 
-        let backdrop = renderer.background_color(&config.window.background, background);
-        let stroke = config_frame.border_color.unwrap_or_else(|| {
-            if luminance(backdrop) < 128. {
-                backdrop * 0.70 + Rgb::new(255, 255, 255) * 0.30
-            } else {
-                backdrop * 0.70
-            }
+        let normal = !window.is_fullscreen() && !window.is_maximized();
+        let radius = self.configure_frame(window, config_frame, normal, size, scale);
+        let backdrop = |x, y| renderer.background_color(&config.window.background, size, background, x, y);
+        let title_base = backdrop(width * 0.5, height * 0.5);
+        let tint = |x, y| title.color.unwrap_or_else(|| {
+            let color = if title.gradient { backdrop(x, y) } else { title_base };
+            color * 0.68
         });
-        self.apply_frame(window, config_frame, stroke);
-        if height <= 0. || width <= 0. {
-            return;
-        }
-
-        let title = &config_frame.title_bar;
-        let tint = title.color.unwrap_or(backdrop * 0.58);
         let opacity = title.opacity.as_f32();
-        let blended = tint * opacity + backdrop * (1. - opacity);
+        let center = tint(width * 0.5, height * 0.5);
+        let blended = center * opacity + title_base * (1. - opacity);
         let fg = title.foreground.unwrap_or_else(|| {
             if luminance(blended) > 145. {
                 Rgb::new(20, 20, 20)
@@ -292,21 +311,27 @@ impl Chrome {
                 Rgb::new(245, 245, 245)
             }
         });
-        let mut rects = Vec::with_capacity(32);
-        rects.push(RenderRect::new(0., 0., width, height, tint, opacity));
+        let mut rects = Vec::new();
+        if height > 0. && width > 0. && opacity > 0. {
+            let steps = if title.color.is_none() && title.gradient { 16 } else { 1 };
+            push_gradient(&mut rects, [0., 0., width, height], opacity, false, steps, &tint);
+        }
 
         let maximized = window.is_maximized();
         for (index, button) in CaptionButton::ALL.into_iter().enumerate() {
+            if layout.button_width <= 0. || height <= 0. {
+                break;
+            }
             let left = layout.controls_start() + index as f32 * layout.button_width;
             let hovered = self.hovered == Some(button);
             if hovered {
-                let color = if button == CaptionButton::Close { Rgb::new(188, 41, 53) } else { fg };
+                let color = if button == CaptionButton::Close { title.close_hover_color } else { fg };
                 let alpha = if button == CaptionButton::Close {
                     if self.pressed == Some(button) { 1. } else { 0.88 }
                 } else if self.pressed == Some(button) {
-                    0.26
+                    (2. * title.button_hover_opacity.as_f32()).min(1.)
                 } else {
-                    0.13
+                    title.button_hover_opacity.as_f32()
                 };
                 rects.push(RenderRect::new(left, 0., layout.button_width, height, color, alpha));
             }
@@ -350,7 +375,19 @@ impl Chrome {
                 },
             }
         }
-        renderer.draw_rects(size, &glyph_cache.font_metrics(), rects);
+        if normal && config_frame.border {
+            let stroke = |x, y| config_frame.border_color.unwrap_or_else(|| {
+                let backdrop = if config_frame.border_gradient { backdrop(x, y) } else { title_base };
+                if luminance(backdrop) < 128. {
+                    backdrop * 0.65 + Rgb::new(255, 255, 255) * 0.35
+                } else {
+                    backdrop * 0.65
+                }
+            });
+            let thickness = (f32::from(config_frame.border_width.min(16)) * scale).round();
+            push_outline(&mut rects, size, radius, thickness, config_frame.border_opacity.as_f32(), &stroke);
+        }
+        renderer.draw_chrome(size, &glyph_cache.font_metrics(), rects);
 
         if title.show_title && height >= size.cell_height() {
             let available = (width - 6. * layout.button_width - 2. * scale).max(0.);
@@ -379,7 +416,7 @@ impl Chrome {
                 };
                 renderer.resize(&title_size);
                 renderer.draw_string_with_alpha(
-                    Point::new(0, Column(0)), fg, tint, 0., glyphs.into_iter(), &title_size,
+                    Point::new(0, Column(0)), fg, center, 0., glyphs.into_iter(), &title_size,
                     glyph_cache,
                 );
                 renderer.resize(size);
@@ -387,28 +424,138 @@ impl Chrome {
         }
     }
 
-    fn apply_frame(&mut self, window: &Window, config: &Borderless, stroke: Rgb) {
-        let normal = !window.is_fullscreen() && !window.is_maximized();
-        let corners = match (config.corners, normal) {
-            (_, false) | (BorderlessCorners::Square, _) => DWMWCP_DONOTROUND,
-            (BorderlessCorners::Round, _) => DWMWCP_ROUND,
-            (BorderlessCorners::Small, _) => DWMWCP_ROUNDSMALL,
+    fn configure_frame(
+        &mut self,
+        window: &Window,
+        config: &Borderless,
+        normal: bool,
+        size: &SizeInfo,
+        scale: f32,
+    ) -> i32 {
+        let preset_radius = match config.corners {
+            BorderlessCorners::Square => 0,
+            BorderlessCorners::Small => 4,
+            BorderlessCorners::Round => 8,
         };
-        let border = if normal && config.border {
-            u32::from(stroke.r) | (u32::from(stroke.g) << 8) | (u32::from(stroke.b) << 16)
+        let radius = if normal {
+            let radius = (f32::from(config.corner_radius.unwrap_or(preset_radius).min(128)) * scale).round();
+            radius.min(size.width().min(size.height()) / 2.) as i32
         } else {
-            DWMWA_COLOR_NONE
+            0
         };
-        if self.frame.replace((corners as u32, border)) == Some((corners as u32, border)) {
+        let corners = match (radius, config.corner_radius, config.corners) {
+            (0, _, _) | (_, Some(_), _) => DWMWCP_DONOTROUND,
+            (_, _, BorderlessCorners::Round) => DWMWCP_ROUND,
+            _ => DWMWCP_ROUNDSMALL,
+        };
+        let region = (radius > 0 && config.corner_radius.is_some()).then(|| {
+            let mut bounds = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+            if let RawWindowHandle::Win32(handle) = window.raw_window_handle() {
+                unsafe { GetWindowRect(handle.hwnd.get() as HWND, &mut bounds) };
+            }
+            (bounds.right - bounds.left, bounds.bottom - bounds.top, radius)
+        }).filter(|&(width, height, _)| width > 0 && height > 0);
+        self.apply_frame(window, Frame { corners, border: DWMWA_COLOR_NONE, region });
+        radius
+    }
+
+    fn apply_frame(&mut self, window: &Window, frame: Frame) {
+        if self.frame == Some(frame) {
             return;
         }
         let RawWindowHandle::Win32(handle) = window.raw_window_handle() else { return };
         let hwnd = handle.hwnd.get() as HWND;
         unsafe {
             DwmSetWindowAttribute(
-                hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&corners as *const i32).cast(), 4,
+                hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&frame.corners as *const i32).cast(), 4,
             );
-            DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, (&border as *const u32).cast(), 4);
+            DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, (&frame.border as *const u32).cast(), 4);
+            if self.frame.and_then(|previous| previous.region) != frame.region {
+                let region = match frame.region {
+                    Some((width, height, radius)) => {
+                        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, 2 * radius, 2 * radius);
+                        if region.is_null() {
+                            return;
+                        }
+                        region
+                    },
+                    None => std::ptr::null_mut(),
+                };
+                // Windows owns the region after a successful call.
+                if SetWindowRgn(hwnd, region, 1) == 0 {
+                    if !region.is_null() {
+                        DeleteObject(region);
+                    }
+                    return;
+                }
+            }
+        }
+        self.frame = Some(frame);
+    }
+}
+
+fn push_gradient(
+    rects: &mut Vec<RenderRect>,
+    [x, y, width, height]: [f32; 4],
+    alpha: f32,
+    vertical: bool,
+    steps: usize,
+    sample: &impl Fn(f32, f32) -> Rgb,
+) {
+    for index in 0..steps {
+        let start = index as f32 / steps as f32;
+        let end = (index + 1) as f32 / steps as f32;
+        let (left, right, top, bottom) = if vertical {
+            (x, x + width, y + start * height, y + end * height)
+        } else {
+            (x + start * width, x + end * width, y, y + height)
+        };
+        let colors = [sample(left, top), sample(left, bottom), sample(right, top), sample(right, bottom)];
+        rects.push(RenderRect::new(left, top, right - left, bottom - top, colors[0], alpha)
+            .with_corner_colors(colors));
+    }
+}
+
+fn push_outline(
+    rects: &mut Vec<RenderRect>,
+    size: &SizeInfo,
+    radius: i32,
+    thickness: f32,
+    alpha: f32,
+    sample: &impl Fn(f32, f32) -> Rgb,
+) {
+    let (width, height) = (size.width(), size.height());
+    let thickness = thickness.min((width.min(height) * 0.5).floor());
+    if thickness <= 0. || alpha <= 0. {
+        return;
+    }
+    let band = radius.max(thickness as i32);
+    let inset = |radius: f32, depth: f32| {
+        let distance = (radius - depth - 0.5).max(0.);
+        (radius - (radius * radius - distance * distance).sqrt()).floor()
+    };
+    // Draw the rounded ends in scanlines and the long edges as vertical gradients.
+    for row in 0..band {
+        let y = row as f32;
+        let outer = inset(radius as f32, y);
+        let inner = if y < thickness {
+            width * 0.5
+        } else {
+            thickness + inset((radius as f32 - thickness).max(0.), y - thickness)
+        };
+        for top in [y, height - y - 1.] {
+            if y < thickness {
+                push_gradient(rects, [outer, top, width - 2. * outer, 1.], alpha, false, 16, sample);
+            } else if inner > outer {
+                push_gradient(rects, [outer, top, inner - outer, 1.], alpha, false, 1, sample);
+                push_gradient(rects, [width - inner, top, inner - outer, 1.], alpha, false, 1, sample);
+            }
+        }
+    }
+    let band = band as f32;
+    if height > 2. * band {
+        for x in [0., width - thickness] {
+            push_gradient(rects, [x, band, thickness, height - 2. * band], alpha, true, 16, sample);
         }
     }
 }

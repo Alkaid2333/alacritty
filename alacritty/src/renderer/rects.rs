@@ -23,13 +23,20 @@ pub struct RenderRect {
     pub width: f32,
     pub height: f32,
     pub color: Rgb,
+    corner_colors: Option<[Rgb; 4]>,
     pub alpha: f32,
     pub kind: RectKind,
 }
 
 impl RenderRect {
     pub fn new(x: f32, y: f32, width: f32, height: f32, color: Rgb, alpha: f32) -> Self {
-        RenderRect { kind: RectKind::Normal, x, y, width, height, color, alpha }
+        RenderRect { kind: RectKind::Normal, x, y, width, height, color, corner_colors: None, alpha }
+    }
+
+    #[cfg(windows)]
+    pub fn with_corner_colors(mut self, colors: [Rgb; 4]) -> Self {
+        self.corner_colors = Some(colors);
+        self
     }
 }
 
@@ -376,15 +383,19 @@ impl RectRenderer {
         let y = -rect.y / half_height + 1.0;
         let width = rect.width / half_width;
         let height = rect.height / half_height;
-        let (r, g, b) = rect.color.as_tuple();
         let a = (rect.alpha * 255.) as u8;
+        let [top_left, bottom_left, top_right, bottom_right] =
+            rect.corner_colors.unwrap_or([rect.color; 4]);
+        let vertex = |x, y, color: Rgb| {
+            let (r, g, b) = color.as_tuple();
+            Vertex { x, y, r, g, b, a }
+        };
 
-        // Make quad vertices.
         let quad = [
-            Vertex { x, y, r, g, b, a },
-            Vertex { x, y: y - height, r, g, b, a },
-            Vertex { x: x + width, y, r, g, b, a },
-            Vertex { x: x + width, y: y - height, r, g, b, a },
+            vertex(x, y, top_left),
+            vertex(x, y - height, bottom_left),
+            vertex(x + width, y, top_right),
+            vertex(x + width, y - height, bottom_right),
         ];
 
         // Append the vertices to form two triangles.

@@ -217,8 +217,10 @@ impl Renderer {
     }
 
     #[cfg(windows)]
-    pub fn background_color(&self, config: &Background, base: Rgb) -> Rgb {
-        self.background.sample_color(config, base)
+    pub fn background_color(
+        &self, config: &Background, size: &SizeInfo, base: Rgb, x: f32, y: f32,
+    ) -> Rgb {
+        self.background.sample_color(config, size, base, x, y)
     }
 
     pub fn invalidate_background(&mut self) {
@@ -306,6 +308,17 @@ impl Renderer {
 
     /// Draw all rectangles simultaneously to prevent excessive program swaps.
     pub fn draw_rects(&mut self, size_info: &SizeInfo, metrics: &Metrics, rects: Vec<RenderRect>) {
+        self.draw_rects_with_alpha(size_info, metrics, rects, false);
+    }
+
+    #[cfg(windows)]
+    pub fn draw_chrome(&mut self, size_info: &SizeInfo, metrics: &Metrics, rects: Vec<RenderRect>) {
+        self.draw_rects_with_alpha(size_info, metrics, rects, true);
+    }
+
+    fn draw_rects_with_alpha(
+        &mut self, size_info: &SizeInfo, metrics: &Metrics, rects: Vec<RenderRect>, source_over: bool,
+    ) {
         if rects.is_empty() {
             return;
         }
@@ -314,7 +327,11 @@ impl Renderer {
         unsafe {
             // Remove padding from viewport.
             gl::Viewport(0, 0, size_info.width() as i32, size_info.height() as i32);
-            gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::SRC_ALPHA, gl::ONE);
+            if source_over {
+                gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+            } else {
+                gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::SRC_ALPHA, gl::ONE);
+            }
         }
 
         self.rect_renderer.draw(size_info, metrics, rects);
