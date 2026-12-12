@@ -20,6 +20,7 @@ pub mod monitor;
 pub mod scrolling;
 pub mod selection;
 pub mod serde_utils;
+pub mod template;
 pub mod terminal;
 pub mod ui_config;
 pub mod window;

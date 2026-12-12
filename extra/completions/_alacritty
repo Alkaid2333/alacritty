@@ -146,6 +146,70 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(config)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_alacritty__config_commands" \
+"*::: :->config" \
+&& ret=0
+
+    case $state in
+    (config)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:alacritty-config-command-$line[1]:"
+        case $line[1] in
+            (generate)
+_arguments "${_arguments_options[@]}" : \
+'(--stdout)-c+[Path to the TOML configuration file]:CONFIG_FILE:_files' \
+'(--stdout)--config-file=[Path to the TOML configuration file]:CONFIG_FILE:_files' \
+'--stdout[Print the template to standard output without changing files]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(reset)
+_arguments "${_arguments_options[@]}" : \
+'(--stdout)-c+[Path to the TOML configuration file]:CONFIG_FILE:_files' \
+'(--stdout)--config-file=[Path to the TOML configuration file]:CONFIG_FILE:_files' \
+'--stdout[Print the template to standard output without changing files]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+":: :_alacritty__config__help_commands" \
+"*::: :->help" \
+&& ret=0
+
+    case $state in
+    (help)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:alacritty-config-help-command-$line[1]:"
+        case $line[1] in
+            (generate)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(reset)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(help)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
+        esac
+    ;;
+esac
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 ":: :_alacritty__help_commands" \
@@ -190,6 +254,30 @@ esac
 _arguments "${_arguments_options[@]}" : \
 && ret=0
 ;;
+(config)
+_arguments "${_arguments_options[@]}" : \
+":: :_alacritty__help__config_commands" \
+"*::: :->config" \
+&& ret=0
+
+    case $state in
+    (config)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:alacritty-help-config-command-$line[1]:"
+        case $line[1] in
+            (generate)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+(reset)
+_arguments "${_arguments_options[@]}" : \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (help)
 _arguments "${_arguments_options[@]}" : \
 && ret=0
@@ -208,18 +296,81 @@ _alacritty_commands() {
     local commands; commands=(
 'msg:Send a message to the Alacritty socket' \
 'migrate:Migrate the configuration file' \
+'config:Generate or reset the commented TOML configuration template' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'alacritty commands' commands "$@"
+}
+(( $+functions[_alacritty__config_commands] )) ||
+_alacritty__config_commands() {
+    local commands; commands=(
+'generate:Write a template without replacing an existing file' \
+'reset:Back up the current TOML file and replace it with the template' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'alacritty config commands' commands "$@"
+}
+(( $+functions[_alacritty__config__generate_commands] )) ||
+_alacritty__config__generate_commands() {
+    local commands; commands=()
+    _describe -t commands 'alacritty config generate commands' commands "$@"
+}
+(( $+functions[_alacritty__config__help_commands] )) ||
+_alacritty__config__help_commands() {
+    local commands; commands=(
+'generate:Write a template without replacing an existing file' \
+'reset:Back up the current TOML file and replace it with the template' \
+'help:Print this message or the help of the given subcommand(s)' \
+    )
+    _describe -t commands 'alacritty config help commands' commands "$@"
+}
+(( $+functions[_alacritty__config__help__generate_commands] )) ||
+_alacritty__config__help__generate_commands() {
+    local commands; commands=()
+    _describe -t commands 'alacritty config help generate commands' commands "$@"
+}
+(( $+functions[_alacritty__config__help__help_commands] )) ||
+_alacritty__config__help__help_commands() {
+    local commands; commands=()
+    _describe -t commands 'alacritty config help help commands' commands "$@"
+}
+(( $+functions[_alacritty__config__help__reset_commands] )) ||
+_alacritty__config__help__reset_commands() {
+    local commands; commands=()
+    _describe -t commands 'alacritty config help reset commands' commands "$@"
+}
+(( $+functions[_alacritty__config__reset_commands] )) ||
+_alacritty__config__reset_commands() {
+    local commands; commands=()
+    _describe -t commands 'alacritty config reset commands' commands "$@"
 }
 (( $+functions[_alacritty__help_commands] )) ||
 _alacritty__help_commands() {
     local commands; commands=(
 'msg:Send a message to the Alacritty socket' \
 'migrate:Migrate the configuration file' \
+'config:Generate or reset the commented TOML configuration template' \
 'help:Print this message or the help of the given subcommand(s)' \
     )
     _describe -t commands 'alacritty help commands' commands "$@"
+}
+(( $+functions[_alacritty__help__config_commands] )) ||
+_alacritty__help__config_commands() {
+    local commands; commands=(
+'generate:Write a template without replacing an existing file' \
+'reset:Back up the current TOML file and replace it with the template' \
+    )
+    _describe -t commands 'alacritty help config commands' commands "$@"
+}
+(( $+functions[_alacritty__help__config__generate_commands] )) ||
+_alacritty__help__config__generate_commands() {
+    local commands; commands=()
+    _describe -t commands 'alacritty help config generate commands' commands "$@"
+}
+(( $+functions[_alacritty__help__config__reset_commands] )) ||
+_alacritty__help__config__reset_commands() {
+    local commands; commands=()
+    _describe -t commands 'alacritty help config reset commands' commands "$@"
 }
 (( $+functions[_alacritty__help__help_commands] )) ||
 _alacritty__help__help_commands() {
