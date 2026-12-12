@@ -25,7 +25,7 @@ jobs:
             fi
             git for-each-ref --format='%(contents)' "$GITHUB_REF" | \
               gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-                --title "Alacritty $GITHUB_REF_NAME" --notes-file - "${release_flags[@]}"
+                --title "Alacritty Lunaire $GITHUB_REF_NAME" --notes-file - "${release_flags[@]}"
           fi
 
   macos:
@@ -39,7 +39,7 @@ jobs:
       - name: Install Rust targets
         run: rustup update && rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Test
-        run: cargo test --release --target=x86_64-apple-darwin
+        run: cargo test --locked --release --workspace --target=x86_64-apple-darwin
       - name: Make DMG
         run: |
           make dmg-universal
@@ -69,9 +69,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Test
-        run: cargo test --release
+        run: cargo test --locked --release --workspace
       - name: Build
-        run: cargo build --release
+        run: cargo build --locked --release
       - name: Upload portable executable
         run: |
           cp ./target/release/alacritty.exe ./Alacritty-${GITHUB_REF##*/}-${{ matrix.arch }}-portable.exe
@@ -101,7 +101,7 @@ jobs:
           sudo apt install cmake pkg-config libfreetype6-dev libfontconfig1-dev \
             libxcb-xfixes0-dev libxkbcommon-dev python3 scdoc
       - name: Test
-        run: cargo test --release
+        run: cargo test --locked --release --workspace
       - name: Generate manpages
         shell: bash
         run: |
@@ -124,3 +124,28 @@ jobs:
           ./.github/workflows/upload_asset.sh ./extra/completions/_alacritty
           ./.github/workflows/upload_asset.sh ./extra/linux/Alacritty.desktop
           ./.github/workflows/upload_asset.sh ./extra/alacritty.info
+
+  publish:
+    needs: [macos, windows, linux]
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify assets and publish the stable release
+        shell: bash
+        run: |
+          tag="$GITHUB_REF_NAME"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets > assets.json
+          jq -e --arg tag "$tag" '
+            [
+              "Alacritty-\($tag).dmg",
+              "Alacritty-\($tag)-x64-portable.exe", "Alacritty-\($tag)-x64-installer.msi",
+              "Alacritty-\($tag)-arm64-portable.exe", "Alacritty-\($tag)-arm64-installer.msi",
+              "Alacritty.svg", "Alacritty.desktop", "alacritty.info",
+              "alacritty.1.gz", "alacritty-msg.1.gz", "alacritty.5.gz",
+              "alacritty-bindings.5.gz", "alacritty-escapes.7.gz",
+              "alacritty.bash", "alacritty.fish", "_alacritty"
+            ] as $expected |
+            ([.assets[] | select(.state == "uploaded" and .size > 0) | .name] | sort)
+              == ($expected | sort)
+          ' assets.json
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest

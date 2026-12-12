@@ -166,28 +166,51 @@ This section documents the *[window]* table of the configuration file.
 
 	Default: _false_
 
-## BORDERLESS (EXPERIMENTAL, WINDOWS)
+## BORDERLESS (WINDOWS)
 
-The *[window.borderless]* table enables a client-rendered title bar over
-the same background as the terminal. The title bar has minimize,
-maximize/restore and close controls. Drag the title bar to move the window
-or double-click it to maximize or restore. Fullscreen hides the title bar.
+Use *[window.borderless]* to enable a client-rendered title bar over the
+terminal background. Drag it to move the window or double-click to maximize
+or restore it. Fullscreen hides the title bar. Maximized and fullscreen
+windows use square corners and hide the outline.
+
+With *general.live_config_reload* enabled, changes apply to open windows.
 
 *enabled* = _true_ | _false_
 
-	Replace standard decorations. Changes require a new window. Default: _false_.
+	Replace standard decorations. Default: _false_.
 
 *corners* = _"Round"_ | _"Small"_ | _"Square"_
 
-	Windows 11 corner preference. Default: _"Round"_.
+	Windows corner preference when *corner_radius* is omitted. Default: _"Round"_.
+
+*corner_radius* = _<integer>_
+
+	Custom radius in logical pixels, clamped to 128. Set to 0 for square corners.
 
 *border* = _true_ | _false_
 
-	Draw the Windows 11 compositor stroke on restored windows. Default: _true_.
+	Draw the outline on restored windows. Default: _true_.
 
 *border_color* = _"<color>"_
 
-	Stroke color. When omitted, the color is derived from the wallpaper or terminal background.
+	Override the sampled outline color.
+
+*border_width* = _<integer>_
+
+	Outline width in logical pixels, clamped to 16. Default: _1_.
+
+*border_opacity* = _<float>_
+
+	Outline opacity from 0.0 to 1.0. Default: _0.55_.
+
+*border_gradient* = _true_ | _false_
+
+	Sample the color along each edge. When disabled, use a uniform sampled color.
+	Default: _true_.
+
+Wallpaper samples are cached in _$XDG_CACHE_HOME/alacritty/wallpaper-samples_ or
+_$HOME/.cache/alacritty/wallpaper-samples_. An XDG cache path must be absolute.
+If _HOME_ is unset on Windows, the user profile is used.
 
 ## BORDERLESS TITLE BAR
 
@@ -195,25 +218,45 @@ These options belong to *[window.borderless.title_bar]*.
 
 *height* = _<integer>_
 
-	Title bar height in logical pixels, clamped to 24–96. Default: _32_.
+	Title-bar height in logical pixels, clamped to 24–96. Default: _32_.
+
+*button_width* = _<integer>_
+
+	Width per control in logical pixels, clamped to 16–128. Default: _46_.
+
+*show_buttons* = _true_ | _false_
+
+	Show minimize, maximize/restore and close controls. Default: _true_.
 
 *color* = _"<color>"_
 
-	Tint over the shared background. When omitted, the tint is a darker
-	version of the wallpaper or terminal background color.
+	Override the tint sampled from the wallpaper or terminal background.
+
+*gradient* = _true_ | _false_
+
+	Sample the tint across the title bar. When disabled, use a uniform sampled tint.
+	Default: _true_.
 
 *foreground* = _"<color>"_
 
-	Title and control color. When omitted, Alacritty chooses light or dark text
+	Title and control color. By default, Alacritty chooses light or dark text
 	from the blended tint.
 
 *opacity* = _<float>_
 
-	Tint opacity from 0.0 to 1.0. Default: _0.85_.
+	Tint opacity from 0.0 to 1.0. Default: _0.28_.
 
 *show_title* = _true_ | _false_
 
 	Show the centered window title. Default: _true_.
+
+*button_hover_opacity* = _<float>_
+
+	Hover opacity from 0.0 to 1.0. Default: _0.13_.
+
+*close_hover_color* = _"<color>"_
+
+	Close button hover color. Default: _"#bc2935"_.
 
 ## BACKGROUND
 
