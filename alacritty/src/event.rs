@@ -5,7 +5,7 @@ use glutin::config::GetGlConfig;
 use std::borrow::Cow;
 use std::cmp::min;
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashMap;
 use std::error::Error;
 use std::ffi::OsStr;
 use std::fmt::Debug;
@@ -28,7 +28,7 @@ use log::{debug, error, info, warn};
 use winit::application::ApplicationHandler;
 use winit::event::{
     ElementState, Event as WinitEvent, Ime, Modifiers, MouseButton, StartCause,
-    Touch as TouchEvent, WindowEvent,
+    WindowEvent,
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop, EventLoopProxy};
 use winit::raw_window_handle::HasDisplayHandle;
@@ -43,7 +43,7 @@ use alacritty_terminal::index::{Boundary, Column, Direction, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::search::{Match, RegexSearch};
-use alacritty_terminal::term::{self, ClipboardType, Term, TermMode};
+use alacritty_terminal::term::{ClipboardType, Term, TermMode};
 use alacritty_terminal::vte::ansi::NamedColor;
 
 #[cfg(unix)]
@@ -57,7 +57,7 @@ use crate::display::color::Rgb;
 use crate::display::hint::HintMatch;
 use crate::display::window::{ImeInhibitor, Window};
 use crate::display::{Display, Preedit, SizeInfo};
-use crate::input::{self, ActionContext as _, FONT_SIZE_STEP};
+use crate::input::{self, ActionContext as _};
 use crate::logging::{LOG_TARGET_CONFIG, LOG_TARGET_WINIT};
 #[cfg(target_os = "macos")]
 use crate::macos;
@@ -69,6 +69,12 @@ use crate::window_context::WindowContext;
 #[cfg(not(windows))]
 use alacritty_terminal::tty::foreground_process_path;
 
+mod pointer;
+mod search;
+
+pub use self::pointer::{ClickState, Mouse, TouchPurpose, TouchZoom};
+pub use self::search::{InlineSearchState, SearchState};
+
 /// Duration after the last user input until an unlimited search is performed.
 pub const TYPING_SEARCH_DELAY: Duration = Duration::from_millis(500);
 
@@ -77,9 +83,6 @@ const MAX_SEARCH_WHILE_TYPING: Option<usize> = Some(1000);
 
 /// Maximum number of search terms stored in the history.
 const MAX_SEARCH_HISTORY_SIZE: usize = 255;
-
-/// Touch zoom speed.
-const TOUCH_ZOOM_FACTOR: f32 = 0.01;
 
 /// Cooldown between invocations of the bell command.
 const BELL_CMD_COOLDOWN: Duration = Duration::from_millis(100);
@@ -614,102 +617,6 @@ pub enum EventType {
 impl From<TerminalEvent> for EventType {
     fn from(event: TerminalEvent) -> Self {
         Self::Terminal(event)
-    }
-}
-
-/// Regex search state.
-pub struct SearchState {
-    /// Search direction.
-    pub direction: Direction,
-
-    /// Current position in the search history.
-    pub history_index: Option<usize>,
-
-    /// Change in display offset since the beginning of the search.
-    display_offset_delta: i32,
-
-    /// Search origin in viewport coordinates relative to original display offset.
-    origin: Point,
-
-    /// Focused match during active search.
-    focused_match: Option<Match>,
-
-    /// Search regex and history.
-    ///
-    /// During an active search, the first element is the user's current input.
-    ///
-    /// While going through history, the [`SearchState::history_index`] will point to the element
-    /// in history which is currently being previewed.
-    history: VecDeque<String>,
-
-    /// Compiled search automatons.
-    dfas: Option<RegexSearch>,
-}
-
-impl SearchState {
-    /// Search regex text if a search is active.
-    pub fn regex(&self) -> Option<&String> {
-        self.history_index.and_then(|index| self.history.get(index))
-    }
-
-    /// Direction of the search from the search origin.
-    pub fn direction(&self) -> Direction {
-        self.direction
-    }
-
-    /// Focused match during vi-less search.
-    pub fn focused_match(&self) -> Option<&Match> {
-        self.focused_match.as_ref()
-    }
-
-    /// Clear the focused match.
-    pub fn clear_focused_match(&mut self) {
-        self.focused_match = None;
-    }
-
-    /// Active search dfas.
-    pub fn dfas(&mut self) -> Option<&mut RegexSearch> {
-        self.dfas.as_mut()
-    }
-
-    /// Search regex text if a search is active.
-    fn regex_mut(&mut self) -> Option<&mut String> {
-        self.history_index.and_then(move |index| self.history.get_mut(index))
-    }
-}
-
-impl Default for SearchState {
-    fn default() -> Self {
-        Self {
-            direction: Direction::Right,
-            display_offset_delta: Default::default(),
-            focused_match: Default::default(),
-            history_index: Default::default(),
-            history: Default::default(),
-            origin: Default::default(),
-            dfas: Default::default(),
-        }
-    }
-}
-
-/// Vi inline search state.
-pub struct InlineSearchState {
-    /// Whether inline search is currently waiting for search character input.
-    pub char_pending: bool,
-    pub character: Option<char>,
-
-    direction: Direction,
-    stop_short: bool,
-}
-
-impl Default for InlineSearchState {
-    fn default() -> Self {
-        Self {
-            direction: Direction::Right,
-            char_pending: Default::default(),
-            stop_short: Default::default(),
-            character: Default::default(),
-        }
     }
 }
 
@@ -1757,136 +1664,6 @@ impl<'a, N: Notify + 'a, T: EventListener> ActionContext<'a, N, T> {
             self.mark_dirty();
         }
     }
-}
-
-/// Identified purpose of the touch input.
-#[derive(Default, Debug)]
-pub enum TouchPurpose {
-    #[default]
-    None,
-    Select(TouchEvent),
-    Scroll(TouchEvent),
-    Zoom(TouchZoom),
-    ZoomPendingSlot(TouchEvent),
-    Tap(TouchEvent),
-    Invalid(HashSet<u64, RandomState>),
-}
-
-/// Touch zooming state.
-#[derive(Debug)]
-pub struct TouchZoom {
-    slots: (TouchEvent, TouchEvent),
-    fractions: f32,
-}
-
-impl TouchZoom {
-    pub fn new(slots: (TouchEvent, TouchEvent)) -> Self {
-        Self { slots, fractions: Default::default() }
-    }
-
-    /// Get slot distance change since last update.
-    pub fn font_delta(&mut self, slot: TouchEvent) -> f32 {
-        let old_distance = self.distance();
-
-        // Update touch slots.
-        if slot.id == self.slots.0.id {
-            self.slots.0 = slot;
-        } else {
-            self.slots.1 = slot;
-        }
-
-        // Calculate font change in `FONT_SIZE_STEP` increments.
-        let delta = (self.distance() - old_distance) * TOUCH_ZOOM_FACTOR + self.fractions;
-        let font_delta = (delta.abs() / FONT_SIZE_STEP).floor() * FONT_SIZE_STEP * delta.signum();
-        self.fractions = delta - font_delta;
-
-        font_delta
-    }
-
-    /// Get active touch slots.
-    pub fn slots(&self) -> (TouchEvent, TouchEvent) {
-        self.slots
-    }
-
-    /// Calculate distance between slots.
-    fn distance(&self) -> f32 {
-        let delta_x = self.slots.0.location.x - self.slots.1.location.x;
-        let delta_y = self.slots.0.location.y - self.slots.1.location.y;
-        delta_x.hypot(delta_y) as f32
-    }
-}
-
-/// State of the mouse.
-#[derive(Debug)]
-pub struct Mouse {
-    pub left_button_state: ElementState,
-    pub middle_button_state: ElementState,
-    pub right_button_state: ElementState,
-    pub last_click_timestamp: Instant,
-    pub last_click_button: MouseButton,
-    pub click_state: ClickState,
-    pub accumulated_scroll: AccumulatedScroll,
-    pub cell_side: Side,
-    pub block_hint_launcher: bool,
-    pub hint_highlight_dirty: bool,
-    pub inside_text_area: bool,
-    pub x: usize,
-    pub y: usize,
-}
-
-impl Default for Mouse {
-    fn default() -> Mouse {
-        Mouse {
-            last_click_timestamp: Instant::now(),
-            last_click_button: MouseButton::Left,
-            left_button_state: ElementState::Released,
-            middle_button_state: ElementState::Released,
-            right_button_state: ElementState::Released,
-            click_state: ClickState::None,
-            cell_side: Side::Left,
-            hint_highlight_dirty: Default::default(),
-            block_hint_launcher: Default::default(),
-            inside_text_area: Default::default(),
-            accumulated_scroll: Default::default(),
-            x: Default::default(),
-            y: Default::default(),
-        }
-    }
-}
-
-impl Mouse {
-    /// Convert mouse pixel coordinates to viewport point.
-    ///
-    /// If the coordinates are outside of the terminal grid, like positions inside the padding, the
-    /// coordinates will be clamped to the closest grid coordinates.
-    #[inline]
-    pub fn point(&self, size: &SizeInfo, display_offset: usize) -> Point {
-        let col = self.x.saturating_sub(size.padding_x() as usize) / (size.cell_width() as usize);
-        let col = min(Column(col), size.last_column());
-
-        let line = self.y.saturating_sub(size.padding_y() as usize) / (size.cell_height() as usize);
-        let line = min(line, size.bottommost_line().0 as usize);
-
-        term::viewport_to_point(display_offset, Point::new(line, col))
-    }
-}
-
-#[derive(Debug, Eq, PartialEq)]
-pub enum ClickState {
-    None,
-    Click,
-    DoubleClick,
-    TripleClick,
-}
-
-/// The amount of scroll accumulated from the pointer events.
-#[derive(Default, Debug)]
-pub struct AccumulatedScroll {
-    /// Scroll we should perform along `x` axis.
-    pub x: f64,
-
-    /// Scroll we should perform along `y` axis.
-    pub y: f64,
 }
 
 impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {

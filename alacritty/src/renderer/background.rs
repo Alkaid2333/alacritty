@@ -39,12 +39,7 @@ impl BackgroundRenderer {
         let Some(image) = self.image.as_ref().filter(|_| self.pipeline.is_some()) else {
             return base;
         };
-        let (dim, tint) = match config.mask.effect {
-            BackgroundEffect::None => (0., 0.),
-            BackgroundEffect::FrostedGlass => (0.35, 0.),
-            BackgroundEffect::Mica => (0.45, 0.55),
-        };
-        let dim = config.mask.dim.map_or(dim, |dim| dim.as_f32());
+        let Mask { dim, tint, .. } = Mask::new(config);
         let opacity = config.opacity.as_f32();
         let bounds = BackgroundBounds::new(
             config, (size.width(), size.height()), (image.width, image.height),
@@ -202,6 +197,28 @@ impl Drop for Image {
     }
 }
 
+/// Shared parameters for the wallpaper shader and CPU color sampling.
+struct Mask {
+    dim: f32,
+    radius: f32,
+    tint: f32,
+}
+
+impl Mask {
+    fn new(config: &Background) -> Self {
+        let (dim, radius, tint) = match config.mask.effect {
+            BackgroundEffect::None => (0., 0., 0.),
+            BackgroundEffect::FrostedGlass => (0.35, 8., 0.),
+            BackgroundEffect::Mica => (0.45, 24., 0.55),
+        };
+        let dim =
+            config.mask.dim.map(|dim| dim.as_f32()).filter(|dim| dim.is_finite()).unwrap_or(dim);
+        let radius = config.mask.blur_radius.filter(|radius| radius.is_finite()).unwrap_or(radius);
+        let radius = radius.clamp(0., 64.);
+        Self { dim, radius, tint }
+    }
+}
+
 /// The fitted rectangle in physical pixels from the viewport's top-left corner.
 #[derive(Debug, PartialEq)]
 struct BackgroundBounds {
@@ -316,20 +333,11 @@ impl Pipeline {
         let (width, height) = (size.width(), size.height());
         let BackgroundBounds { left, top, width: image_width, height: image_height } =
             BackgroundBounds::new(config, (width, height), (image.width, image.height));
+        let Mask { dim, radius, tint } = Mask::new(config);
         let opacity = config.opacity.as_f32();
         if width <= 0. || height <= 0. || opacity == 0. {
             return;
         }
-
-        let (dim, radius, tint) = match config.mask.effect {
-            BackgroundEffect::None => (0., 0., 0.),
-            BackgroundEffect::FrostedGlass => (0.35, 8., 0.),
-            BackgroundEffect::Mica => (0.45, 24., 0.55),
-        };
-        let dim =
-            config.mask.dim.map(|dim| dim.as_f32()).filter(|dim| dim.is_finite()).unwrap_or(dim);
-        let radius = config.mask.blur_radius.filter(|radius| radius.is_finite()).unwrap_or(radius);
-        let radius = radius.clamp(0., 64.);
 
         unsafe {
             let mut blend = [0; 4];
@@ -401,6 +409,15 @@ mod tests {
 
     use crate::config::ui_config::Delta;
     use crate::config::window::BackgroundStretch;
+
+    #[test]
+    fn mica_mask_limits_blur_and_uses_consistent_defaults() {
+        let mut config = Background::default();
+        config.mask.effect = BackgroundEffect::Mica;
+        config.mask.blur_radius = Some(128.);
+        let mask = Mask::new(&config);
+        assert_eq!((mask.dim, mask.radius, mask.tint), (0.45, 64., 0.55));
+    }
 
     #[test]
     fn standard_modes_fit_the_resized_viewport_from_the_top_left() {
