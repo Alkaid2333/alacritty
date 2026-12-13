@@ -30,8 +30,8 @@ mod damage;
 mod handler;
 mod tabs;
 
-pub use self::damage::{LineDamageBounds, TermDamage, TermDamageIterator};
 use self::damage::TermDamageState;
+pub use self::damage::{LineDamageBounds, TermDamage, TermDamageIterator};
 use self::tabs::TabStops;
 
 pub mod cell;

@@ -170,7 +170,8 @@ This section documents the *[window]* table of the configuration file.
 
 Use *[window.borderless]* to enable a client-rendered title bar over the
 terminal background. Drag it to move the window or double-click to maximize
-or restore it. Fullscreen hides the title bar. Maximized and fullscreen
+or restore it. Drag any edge or corner to resize the window.
+Fullscreen hides the title bar. Maximized and fullscreen
 windows use square corners and hide the outline.
 
 With *general.live_config_reload* enabled, changes apply to open windows.
@@ -181,11 +182,13 @@ With *general.live_config_reload* enabled, changes apply to open windows.
 
 *corners* = _"Round"_ | _"Small"_ | _"Square"_
 
-	Windows corner preference when *corner_radius* is omitted. Default: _"Round"_.
+	Inner corner preset when *corner_radius* is omitted. Default: _"Round"_.
 
 *corner_radius* = _<integer>_
 
-	Custom radius in logical pixels, clamped to 128. Set to 0 for square corners.
+	Inner radius in logical pixels, clamped to 128. Set to 0 for square corners.
+	For rounded windows the outline grows outward by *border_width*, up to
+	half the shorter window dimension.
 
 *border* = _true_ | _false_
 
@@ -201,11 +204,13 @@ With *general.live_config_reload* enabled, changes apply to open windows.
 
 *border_opacity* = _<float>_
 
-	Outline opacity from 0.0 to 1.0. Default: _0.55_.
+	Outline opacity from 0.0 to 1.0. Default: _0.95_.
 
 *border_gradient* = _true_ | _false_
 
-	Sample the color along each edge. When disabled, use a uniform sampled color.
+	Derive contrasting colors along each edge from the wallpaper or terminal
+	background. Solid backgrounds also produce a gradient. Disable for a
+	uniform sampled color.
 	Default: _true_.
 
 Wallpaper samples are cached in _$XDG_CACHE_HOME/alacritty/wallpaper-samples_ or

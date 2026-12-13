@@ -279,7 +279,7 @@ impl WindowContext {
         // Apply ipc config if there are overrides.
         self.config = self.window_config.override_config_rc(self.config.clone());
 
-        self.display.update_config(&self.config);
+        self.display.update_config(&old_config, &self.config);
         self.terminal.lock().set_options(self.config.term_options());
 
         // Reload cursor if its thickness has changed.
