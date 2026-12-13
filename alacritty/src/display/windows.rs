@@ -25,6 +25,7 @@ struct TitleLayout {
     edge: f32,
     radius: f32,
     grip: f32,
+    top_grip: f32,
     control_margin: f32,
 }
 

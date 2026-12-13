@@ -31,7 +31,10 @@ impl Chrome {
         let title = &config_frame.title_bar;
         let width = size.width();
         let scale = window.scale_factor as f32;
-        let layout = TitleLayout::for_window(window, config_frame, (width, size.height()));
+        let mut layout = TitleLayout::for_window(window, config_frame, (width, size.height()));
+        // Use available padding to make thin borders easier to grab.
+        let padding = size.padding_x().min(size.padding_bottom());
+        layout.grip = layout.grip.max(padding.min(layout.top_grip));
         let height = layout.height;
         let edge = layout.edge;
         if layout != self.layout.get() {
