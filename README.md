@@ -191,9 +191,11 @@ Drag any edge or corner to resize the window. The outline grows outward
 around the terminal and title bar. On rounded windows the outer radius is
 the inner radius plus the outline width, limited by the window size.
 
-The title bar and outline derive contrasting colors from the background.
-Even a solid background produces a gradient. The gradient
-follows the image position and mask. Set either gradient to `false` for a uniform
+The title bar and outline share a continuous gradient. Alacritty samples
+the visible background after positioning and masking the wallpaper, groups
+similar hues, saturation levels and brightness values, and orders the groups
+around the color wheel. Distant hues get more space to blend.
+Solid backgrounds also produce a gradient. Set either gradient to `false` for a uniform
 sampled color or supply an explicit color. If the wallpaper is unavailable,
 Alacritty samples the terminal background. Cached wallpaper samples are stored
 under an absolute `$XDG_CACHE_HOME/alacritty/wallpaper-samples` or, by default,

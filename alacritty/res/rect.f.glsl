@@ -12,7 +12,7 @@ varying color_t color;
 out vec4 FragColor;
 #define FRAG_COLOR FragColor
 
-flat in color_t color;
+smooth in color_t color;
 
 #endif
 

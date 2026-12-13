@@ -78,6 +78,6 @@ close_hover_color = "#bc2935"
 
 拖动任意边缘或圆角都能调整窗口大小。描边沿标题栏和终端内容向外扩展，保留指定的行列数。外圆角半径为内半径加线宽，最大不超过窗口短边的一半。
 
-标题栏和描边随壁纸位置与遮罩自动采样配色，根据背景亮度增强对比度。纯色背景也会生成渐变。关闭对应的渐变选项可改用均匀采样色，也可以填入显式色值。壁纸不可用时使用终端背景色。采样缓存放在绝对路径 `$XDG_CACHE_HOME/alacritty/wallpaper-samples` 或默认的 `$HOME/.cache/alacritty/wallpaper-samples`，未设置 `HOME` 时使用 Windows 用户目录。启用热更新后，保存配置即可调整已打开的窗口。
+标题栏和描边共用连续渐变。Alacritty 根据壁纸位置和遮罩对可见背景采样，按色相、饱和度和明度聚类，沿色相环排序，为差异较大的颜色留出更长的过渡区间。纯色背景也会生成渐变。关闭对应的渐变选项可改用均匀采样色，也可以填入显式色值。壁纸不可用时使用终端背景色。采样缓存放在绝对路径 `$XDG_CACHE_HOME/alacritty/wallpaper-samples` 或默认的 `$HOME/.cache/alacritty/wallpaper-samples`，未设置 `HOME` 时使用 Windows 用户目录。启用热更新后，保存配置即可调整已打开的窗口。
 
 更多选项见 `man 5 alacritty` 和命令生成的模板。Alacritty 按 [Apache 2.0](LICENSE-APACHE) 许可证分发。

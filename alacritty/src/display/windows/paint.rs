@@ -60,8 +60,8 @@ impl Chrome {
         });
         let mut rects = Vec::new();
         if height > 0. && width > 0. && opacity > 0. {
-            let steps = if title.color.is_none() && title.gradient { 16 } else { 1 };
-            layout.fill_title(&mut rects, 0. ..width, opacity, steps, &tint);
+            let gradient = title.color.is_none() && title.gradient;
+            layout.fill_title(&mut rects, 0. ..width, opacity, gradient, &tint);
         }
 
         let maximized = window.is_maximized();
@@ -85,7 +85,7 @@ impl Chrome {
                     &mut rects,
                     left..left + layout.button_width,
                     alpha,
-                    1,
+                    false,
                     &|_, _| color,
                 );
             }
@@ -188,7 +188,7 @@ impl TitleLayout {
         rects: &mut Vec<RenderRect>,
         bounds: std::ops::Range<f32>,
         alpha: f32,
-        steps: usize,
+        gradient: bool,
         sample: &impl Fn(f32, f32) -> Rgb,
     ) {
         let inner = (self.radius - self.edge).max(0.);
@@ -205,35 +205,56 @@ impl TitleLayout {
             };
             if right > left {
                 let area = [left, self.edge + row, right - left, rows];
-                push_gradient(rects, area, alpha, false, steps, sample);
+                let fill =
+                    if gradient { Gradient::Horizontal(self.width) } else { Gradient::Solid };
+                push_gradient(rects, area, alpha, fill, sample);
             }
             row += rows;
         }
     }
 }
 
+enum Gradient {
+    Solid,
+    Horizontal(f32),
+    Vertical,
+}
+
 fn push_gradient(
     rects: &mut Vec<RenderRect>,
     [x, y, width, height]: [f32; 4],
     alpha: f32,
-    vertical: bool,
-    steps: usize,
+    gradient: Gradient,
     sample: &impl Fn(f32, f32) -> Rgb,
 ) {
-    for index in 0..steps {
-        let start = index as f32 / steps as f32;
-        let end = (index + 1) as f32 / steps as f32;
-        let (left, right, top, bottom) = if vertical {
-            (x, x + width, y + start * height, y + end * height)
-        } else {
-            (x + start * width, x + end * width, y, y + height)
-        };
+    let mut push = |left, right, top, bottom| {
         let colors =
             [sample(left, top), sample(left, bottom), sample(right, top), sample(right, bottom)];
         rects.push(
             RenderRect::new(left, top, right - left, bottom - top, colors[0], alpha)
                 .with_corner_colors(colors),
         );
+    };
+
+    match gradient {
+        Gradient::Solid => rects.push(RenderRect::new(x, y, width, height, sample(x, y), alpha)),
+        Gradient::Horizontal(viewport) => {
+            // Clip a shared grid instead of stretching it to each rounded scanline.
+            let step = (viewport / 32.).ceil().max(1.);
+            let mut left = x;
+            let mut boundary = ((x / step).floor() + 1.) * step;
+            while left < x + width {
+                let right = boundary.min(x + width);
+                push(left, right, y, y + height);
+                left = right;
+                boundary += step;
+            }
+        },
+        Gradient::Vertical => {
+            for i in 0..16 {
+                push(x, x + width, y + height * i as f32 / 16., y + height * (i + 1) as f32 / 16.);
+            }
+        },
     }
 }
 
@@ -266,18 +287,22 @@ fn push_outline(
                     rects,
                     [outer, top, width - 2. * outer, 1.],
                     alpha,
-                    false,
-                    16,
+                    Gradient::Horizontal(width),
                     sample,
                 );
             } else if inner > outer {
-                push_gradient(rects, [outer, top, inner - outer, 1.], alpha, false, 1, sample);
+                push_gradient(
+                    rects,
+                    [outer, top, inner - outer, 1.],
+                    alpha,
+                    Gradient::Horizontal(width),
+                    sample,
+                );
                 push_gradient(
                     rects,
                     [width - inner, top, inner - outer, 1.],
                     alpha,
-                    false,
-                    1,
+                    Gradient::Horizontal(width),
                     sample,
                 );
             }
@@ -286,7 +311,41 @@ fn push_outline(
     let band = band as f32;
     if height > 2. * band {
         for x in [0., width - thickness] {
-            push_gradient(rects, [x, band, thickness, height - 2. * band], alpha, true, 16, sample);
+            push_gradient(
+                rects,
+                [x, band, thickness, height - 2. * band],
+                alpha,
+                Gradient::Vertical,
+                sample,
+            );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rounded_scanlines_clip_the_same_gradient_grid() {
+        let row = |cut: f32| {
+            let mut rects = Vec::new();
+            push_gradient(
+                &mut rects,
+                [cut, 0., 640. - 2. * cut, 1.],
+                1.,
+                Gradient::Horizontal(640.),
+                &|x, _| Rgb::new(x as u8, 0, 0),
+            );
+            assert_eq!(rects[0].x, cut);
+            let last = rects.last().unwrap();
+            assert_eq!(last.x + last.width, 640. - cut);
+            for pair in rects.windows(2) {
+                assert_eq!(pair[0].x + pair[0].width, pair[1].x);
+            }
+            rects.iter().skip(1).map(|rect| rect.x).collect::<Vec<_>>()
+        };
+        assert_eq!(row(15.), row(2.));
+        assert_eq!(row(20.), row(22.));
     }
 }
