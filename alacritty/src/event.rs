@@ -4,8 +4,8 @@ use crate::ConfigMonitor;
 use glutin::config::GetGlConfig;
 use std::borrow::Cow;
 use std::cmp::min;
-use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::error::Error;
 use std::ffi::OsStr;
 use std::fmt::Debug;
@@ -26,10 +26,9 @@ use glutin::config::Config as GlutinConfig;
 use glutin::display::GetGlDisplay;
 use log::{debug, error, info, warn};
 use winit::application::ApplicationHandler;
-use winit::event::{
-    ElementState, Event as WinitEvent, Ime, Modifiers, MouseButton, StartCause,
-    WindowEvent,
-};
+#[cfg(windows)]
+use winit::event::MouseButton;
+use winit::event::{ElementState, Event as WinitEvent, Ime, Modifiers, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop, EventLoopProxy};
 use winit::raw_window_handle::HasDisplayHandle;
 #[cfg(windows)]
@@ -1676,7 +1675,8 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
     fn caption_mouse_input(&mut self, state: ElementState, button: MouseButton) -> bool {
         use crate::display::windows::CaptionButton;
 
-        let (handled, action) = self.ctx.display.chrome.mouse_input(state, button == MouseButton::Left);
+        let (handled, action) =
+            self.ctx.display.chrome.mouse_input(state, button == MouseButton::Left);
         if handled {
             *self.ctx.dirty = true;
         }
@@ -1833,7 +1833,8 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                         self.ctx.window().set_mouse_visible(true);
                         #[cfg(windows)]
                         {
-                            let (inside, redraw) = self.ctx.display.chrome.move_pointer(position.x, position.y);
+                            let (inside, redraw) =
+                                self.ctx.display.chrome.move_pointer(position.x, position.y);
                             *self.ctx.dirty |= redraw;
                             if inside {
                                 self.ctx.mouse.inside_text_area = false;
@@ -1877,7 +1878,9 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                     },
                     WindowEvent::CursorLeft { .. } => {
                         #[cfg(windows)]
-                        { *self.ctx.dirty |= self.ctx.display.chrome.pointer_left(); }
+                        {
+                            *self.ctx.dirty |= self.ctx.display.chrome.pointer_left();
+                        }
                         self.ctx.mouse.inside_text_area = false;
 
                         if self.ctx.display().highlighted_hint.is_some() {

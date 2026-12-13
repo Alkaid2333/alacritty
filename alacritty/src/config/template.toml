@@ -35,15 +35,15 @@
 # corner_radius = 12  # Logical pixels; omit to use corners.
 # border = true
 # border_width = 1
-# border_opacity = 0.55
+# border_opacity = 0.95
 # border_gradient = true
-# border_color = "#8290ab"  # Omit to sample the wallpaper.
+# border_color = "#8290ab"  # Omit for automatic background colors.
 
 # [window.borderless.title_bar]
 # height = 32
 # opacity = 0.28
 # gradient = true
-# color = "#303747"  # Omit to sample the wallpaper.
+# color = "#303747"  # Omit for automatic background colors.
 # foreground = "#ffffff"  # Omit for automatic contrast.
 # show_title = true
 # show_buttons = true

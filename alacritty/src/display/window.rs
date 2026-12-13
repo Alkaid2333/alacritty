@@ -32,7 +32,7 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event_loop::ActiveEventLoop;
 use winit::monitor::MonitorHandle;
 #[cfg(windows)]
-use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows, WindowExtWindows};
+use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{
     CursorIcon, Fullscreen, ImePurpose, Theme, UserAttentionType, Window as WinitWindow,
@@ -325,8 +325,8 @@ impl Window {
         let icon = winit::window::Icon::from_resource(IDI_ICON, None);
 
         WinitWindow::default_attributes()
+            // Winit's undecorated shadow shifts the client down one pixel, clipping the bottom edge.
             .with_decorations(!window_config.borderless.enabled && window_config.decorations != Decorations::None)
-            .with_undecorated_shadow(window_config.borderless.enabled)
             .with_window_icon(icon.as_ref().ok().cloned())
             .with_taskbar_icon(icon.ok())
     }
@@ -391,8 +391,8 @@ impl Window {
 
     #[cfg(windows)]
     pub fn update_decorations(&self, config: &WindowConfig) {
-        self.window.set_undecorated_shadow(config.borderless.enabled);
-        self.window.set_decorations(!config.borderless.enabled && config.decorations != Decorations::None);
+        self.window
+            .set_decorations(!config.borderless.enabled && config.decorations != Decorations::None);
     }
 
     /// Toggle the window's fullscreen state.

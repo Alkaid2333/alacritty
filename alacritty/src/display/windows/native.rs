@@ -3,32 +3,29 @@ use std::io;
 use std::rc::Rc;
 
 use log::debug;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_BORDER_COLOR,
-    DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT,
-    DWMWCP_DONOTROUND, DWMWCP_ROUND,
-    DWMWCP_ROUNDSMALL, DwmEnableBlurBehindWindow, DwmSetWindowAttribute,
+    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_BORDER_COLOR, DWMWA_COLOR_DEFAULT,
+    DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DWMWCP_DONOTROUND,
+    DwmEnableBlurBehindWindow, DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
-    CreateRectRgn, CreateRoundRectRgn, DeleteObject, ScreenToClient, SetWindowRgn,
+    CombineRgn, CreateRectRgn, DeleteObject, HRGN, RGN_OR, ScreenToClient, SetRectRgn, SetWindowRgn,
 };
 use windows_sys::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
 };
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, HTCAPTION, HTCLIENT, WM_DISPLAYCHANGE, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY,
-    WM_NCHITTEST, WM_WTSSESSION_CHANGE,
-    WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT,
-    WTS_SESSION_REMOTE_CONTROL,
+    HTCLIENT, WM_DISPLAYCHANGE, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY, WM_NCHITTEST,
+    WM_WTSSESSION_CHANGE, WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT,
+    WTS_REMOTE_DISCONNECT, WTS_SESSION_REMOTE_CONTROL,
 };
 use winit::event_loop::EventLoopProxy;
 use winit::raw_window_handle::RawWindowHandle;
 use winit::window::WindowId;
 
-use crate::config::window::{Borderless, BorderlessCorners};
-use crate::display::SizeInfo;
+use super::geometry::inset;
 use crate::display::window::Window;
 use crate::event::{Event, EventType};
 
@@ -47,7 +44,8 @@ pub(super) fn watch_display_changes(
 ) {
     let RawWindowHandle::Win32(handle) = window.raw_window_handle() else { return };
     let hwnd = handle.hwnd.get() as HWND;
-    let state = Box::into_raw(Box::new(DisplayNotifications { proxy, window_id: window.id(), title }));
+    let state =
+        Box::into_raw(Box::new(DisplayNotifications { proxy, window_id: window.id(), title }));
 
     // The subclass and its data live on the window thread until WM_NCDESTROY.
     unsafe {
@@ -100,11 +98,8 @@ unsafe extern "system" fn display_changed(
         let result = DefSubclassProc(hwnd, message, wparam, lparam);
         if let Some(layout) = layout.filter(|_| result == HTCLIENT as LRESULT) {
             let mut point = POINT { x: lparam as i16 as i32, y: (lparam >> 16) as i16 as i32 };
-            if layout.height > 0. && ScreenToClient(hwnd, &mut point) != 0
-                && point.y >= 0 && (point.y as f32) < layout.height
-                && point.x >= 0 && (point.x as f32) < layout.controls_start()
-            {
-                return HTCAPTION as LRESULT;
+            if ScreenToClient(hwnd, &mut point) != 0 {
+                return layout.hit(point.x as f32, point.y as f32) as LRESULT;
             }
         }
         result
@@ -143,44 +138,22 @@ pub(super) struct Frame {
 
 impl Chrome {
     pub(super) fn reset_frame(&mut self, window: &Window) {
-        self.apply_frame(window, Frame {
-            corners: DWMWCP_DEFAULT, border: DWMWA_COLOR_DEFAULT, region: None,
-        });
+        self.apply_frame(
+            window,
+            Frame { corners: DWMWCP_DEFAULT, border: DWMWA_COLOR_DEFAULT, region: None },
+        );
     }
 
-    pub(super) fn configure_frame(
-        &mut self,
-        window: &Window,
-        config: &Borderless,
-        normal: bool,
-        size: &SizeInfo,
-        scale: f32,
-    ) -> i32 {
-        let preset_radius = match config.corners {
-            BorderlessCorners::Square => 0,
-            BorderlessCorners::Small => 4,
-            BorderlessCorners::Round => 8,
-        };
-        let radius = if normal {
-            let radius = (f32::from(config.corner_radius.unwrap_or(preset_radius).min(128)) * scale).round();
-            radius.min(size.width().min(size.height()) / 2.) as i32
-        } else {
-            0
-        };
-        let corners = match (radius, config.corner_radius, config.corners) {
-            (0, _, _) | (_, Some(_), _) => DWMWCP_DONOTROUND,
-            (_, _, BorderlessCorners::Round) => DWMWCP_ROUND,
-            _ => DWMWCP_ROUNDSMALL,
-        };
-        let region = (radius > 0 && config.corner_radius.is_some()).then(|| {
-            let mut bounds = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-            if let RawWindowHandle::Win32(handle) = window.raw_window_handle() {
-                unsafe { GetWindowRect(handle.hwnd.get() as HWND, &mut bounds) };
-            }
-            (bounds.right - bounds.left, bounds.bottom - bounds.top, radius)
-        }).filter(|&(width, height, _)| width > 0 && height > 0);
-        self.apply_frame(window, Frame { corners, border: DWMWA_COLOR_NONE, region });
-        radius
+    pub(super) fn configure_frame(&mut self, window: &Window, layout: TitleLayout) {
+        let region = (layout.radius > 0.).then_some((
+            layout.width as i32,
+            layout.outer_height as i32,
+            layout.radius as i32,
+        ));
+        self.apply_frame(
+            window,
+            Frame { corners: DWMWCP_DONOTROUND, border: DWMWA_COLOR_NONE, region },
+        );
     }
 
     fn apply_frame(&mut self, window: &Window, frame: Frame) {
@@ -191,13 +164,21 @@ impl Chrome {
         let hwnd = handle.hwnd.get() as HWND;
         unsafe {
             DwmSetWindowAttribute(
-                hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&frame.corners as *const i32).cast(), 4,
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                (&frame.corners as *const i32).cast(),
+                4,
             );
-            DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, (&frame.border as *const u32).cast(), 4);
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR as u32,
+                (&frame.border as *const u32).cast(),
+                4,
+            );
             if self.frame.and_then(|previous| previous.region) != frame.region {
                 let region = match frame.region {
                     Some((width, height, radius)) => {
-                        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, 2 * radius, 2 * radius);
+                        let region = rounded_region(width, height, radius);
                         if region.is_null() {
                             return;
                         }
@@ -215,5 +196,34 @@ impl Chrome {
             }
         }
         self.frame = Some(frame);
+    }
+}
+
+/// Use the same pixel coverage as the renderer, even for a one-pixel ring.
+fn rounded_region(width: i32, height: i32, radius: i32) -> HRGN {
+    unsafe {
+        let region = CreateRectRgn(0, radius, width, height - radius);
+        if region.is_null() {
+            return region;
+        }
+        let strip = CreateRectRgn(0, 0, 0, 0);
+        if strip.is_null() {
+            DeleteObject(region);
+            return strip;
+        }
+        for row in 0..radius {
+            let cut = inset(radius as f32, row as f32) as i32;
+            for y in [row, height - row - 1] {
+                if SetRectRgn(strip, cut, y, width - cut, y + 1) == 0
+                    || CombineRgn(region, region, strip, RGN_OR) == 0
+                {
+                    DeleteObject(strip);
+                    DeleteObject(region);
+                    return std::ptr::null_mut();
+                }
+            }
+        }
+        DeleteObject(strip);
+        region
     }
 }

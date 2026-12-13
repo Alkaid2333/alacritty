@@ -269,12 +269,21 @@ impl Display {
         let chrome = windows::Chrome::new(config.window.borderless.enabled);
 
         // Resize the window to account for the user configured size.
-        if let Some(dimensions) = config.window.dimensions() {
+        let dimensions = config.window.dimensions();
+        #[cfg(windows)]
+        let dimensions = dimensions.filter(|_| config.window.fullscreen().is_none());
+        if let Some(dimensions) = dimensions {
             #[allow(unused_mut)]
             let mut size = window_size(config, dimensions, cell_width, cell_height, scale_factor);
             #[cfg(windows)]
-            if config.window.fullscreen().is_none() {
-                size.height += chrome.height(&window, &config.window.borderless, f32::MAX) as u32;
+            {
+                let (title, edge) = windows::Chrome::insets(
+                    &window,
+                    &config.window.borderless,
+                    (f32::MAX, f32::MAX),
+                );
+                size.width += 2 * edge as u32;
+                size.height += (title + 2. * edge) as u32;
             }
             window.request_inner_size(size);
         }
@@ -302,20 +311,24 @@ impl Display {
         let viewport_size = window.inner_size();
 
         #[cfg(windows)]
-        let title_height = if config.window.fullscreen().is_some() {
-            0.
+        let insets = if config.window.fullscreen().is_some() {
+            (0., 0.)
         } else {
-            chrome.height(&window, &config.window.borderless, viewport_size.height as f32)
+            windows::Chrome::insets(
+                &window,
+                &config.window.borderless,
+                (viewport_size.width as f32, viewport_size.height as f32),
+            )
         };
         #[cfg(not(windows))]
-        let title_height = 0.;
+        let insets = (0., 0.);
 
         let size_info = SizeInfo::viewport(
             (viewport_size.width as f32, viewport_size.height as f32),
             (cell_width, cell_height),
             padding,
             config.window.dynamic_padding && config.window.dimensions().is_none(),
-            title_height,
+            insets,
         );
 
         info!("Cell size: {cell_width} x {cell_height}");
@@ -565,7 +578,7 @@ impl Display {
             cell_width = cell_dimensions.0;
             cell_height = cell_dimensions.1;
 
-info!("Cell size: {cell_width} x {cell_height}");
+            info!("Cell size: {cell_width} x {cell_height}");
 
             // Mark entire terminal as damaged since glyph size could change without cell size
             // changes.
@@ -581,16 +594,17 @@ info!("Cell size: {cell_width} x {cell_height}");
         let padding = config.window.padding(self.window.scale_factor as f32);
 
         #[cfg(windows)]
-        let title_height = self.chrome.height(&self.window, &config.window.borderless, height);
+        let insets =
+            windows::Chrome::insets(&self.window, &config.window.borderless, (width, height));
         #[cfg(not(windows))]
-        let title_height = 0.;
+        let insets = (0., 0.);
 
         let mut new_size = SizeInfo::viewport(
             (width, height),
             (cell_width, cell_height),
             padding,
             config.window.dynamic_padding,
-            title_height,
+            insets,
         );
 
         // Update number of column/lines in the viewport.
@@ -911,7 +925,11 @@ info!("Cell size: {cell_width} x {cell_height}");
 
         #[cfg(windows)]
         self.chrome.draw(
-            &self.window, config, &self.size_info, &mut self.renderer, &mut self.glyph_cache,
+            &self.window,
+            config,
+            &self.size_info,
+            &mut self.renderer,
+            &mut self.glyph_cache,
             background_color,
         );
 
@@ -949,10 +967,10 @@ info!("Cell size: {cell_width} x {cell_height}");
     }
 
     /// Update to a new configuration.
-    pub fn update_config(&mut self, config: &UiConfig) {
+    pub fn update_config(&mut self, _old: &UiConfig, config: &UiConfig) {
         self.renderer.invalidate_background();
         #[cfg(windows)]
-        if self.chrome.update_config(&self.window, &config.window) {
+        if self.chrome.update_config(&self.window, &_old.window.borderless, &config.window) {
             self.pending_update.dirty = true;
         }
         self.damage_tracker.frame().mark_fully_damaged();

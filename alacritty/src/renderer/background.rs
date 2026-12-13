@@ -34,7 +34,12 @@ pub struct BackgroundRenderer {
 impl BackgroundRenderer {
     #[cfg(windows)]
     pub fn sample_color(
-        &self, config: &Background, size: &SizeInfo, base: Rgb, x: f32, y: f32,
+        &self,
+        config: &Background,
+        size: &SizeInfo,
+        base: Rgb,
+        x: f32,
+        y: f32,
     ) -> Rgb {
         let Some(image) = self.image.as_ref().filter(|_| self.pipeline.is_some()) else {
             return base;
@@ -42,7 +47,9 @@ impl BackgroundRenderer {
         let Mask { dim, tint, .. } = Mask::new(config);
         let opacity = config.opacity.as_f32();
         let bounds = BackgroundBounds::new(
-            config, (size.width(), size.height()), (image.width, image.height),
+            config,
+            (size.width(), size.height()),
+            (image.width, image.height),
         );
         let u = (x - bounds.left) / bounds.width;
         let v = (y - bounds.top) / bounds.height;

@@ -121,7 +121,7 @@ impl Default for Borderless {
             border: true,
             border_color: None,
             border_gradient: true,
-            border_opacity: Percentage::new(0.55),
+            border_opacity: Percentage::new(0.95),
             border_width: 1,
             title_bar: TitleBar::default(),
         }

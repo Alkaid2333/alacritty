@@ -9,6 +9,8 @@ use crate::display::window::Window;
 use crate::renderer::rects::RenderRect;
 use crate::renderer::{GlyphCache, Renderer};
 
+use super::geometry::inset;
+use super::palette::{Palette, luminance};
 use super::{CaptionButton, Chrome, TitleLayout};
 
 impl Chrome {
@@ -27,46 +29,39 @@ impl Chrome {
 
         let config_frame = &config.window.borderless;
         let title = &config_frame.title_bar;
-        let height = size.padding_y() - size.padding_bottom();
         let width = size.width();
         let scale = window.scale_factor as f32;
-        let layout = TitleLayout {
-            height,
-            width,
-            button_width: if title.show_buttons {
-                (f32::from(title.button_width.clamp(16, 128)) * scale).round().min(width / 3.)
-            } else {
-                0.
-            },
-        };
+        let mut layout = TitleLayout::for_window(window, config_frame, (width, size.height()));
+        // Use available padding to make thin borders easier to grab.
+        let padding = size.padding_x().min(size.padding_bottom());
+        layout.grip = layout.grip.max(padding.min(layout.top_grip));
+        let height = layout.height;
+        let edge = layout.edge;
         if layout != self.layout.get() {
             self.layout.set(layout);
             self.hovered = None;
             self.pressed = None;
         }
 
-        let normal = !window.is_fullscreen() && !window.is_maximized();
-        let radius = self.configure_frame(window, config_frame, normal, size, scale);
-        let backdrop = |x, y| renderer.background_color(&config.window.background, size, background, x, y);
-        let title_base = backdrop(width * 0.5, height * 0.5);
-        let tint = |x, y| title.color.unwrap_or_else(|| {
-            let color = if title.gradient { backdrop(x, y) } else { title_base };
-            color * 0.68
-        });
+        self.configure_frame(window, layout);
+        if height == 0. && edge == 0. {
+            return;
+        }
+        let backdrop =
+            |x, y| renderer.background_color(&config.window.background, size, background, x, y);
+        let palette = Palette::new(width, size.height(), backdrop);
+        let title_base = backdrop(width * 0.5, edge + height * 0.5);
+        let tint = |x, y| palette.color(title.color, title.gradient, x, y);
         let opacity = title.opacity.as_f32();
-        let center = tint(width * 0.5, height * 0.5);
+        let center = tint(width * 0.5, edge + height * 0.5);
         let blended = center * opacity + title_base * (1. - opacity);
         let fg = title.foreground.unwrap_or_else(|| {
-            if luminance(blended) > 145. {
-                Rgb::new(20, 20, 20)
-            } else {
-                Rgb::new(245, 245, 245)
-            }
+            if luminance(blended) > 145. { Rgb::new(20, 20, 20) } else { Rgb::new(245, 245, 245) }
         });
         let mut rects = Vec::new();
         if height > 0. && width > 0. && opacity > 0. {
             let steps = if title.color.is_none() && title.gradient { 16 } else { 1 };
-            push_gradient(&mut rects, [0., 0., width, height], opacity, false, steps, &tint);
+            layout.fill_title(&mut rects, 0. ..width, opacity, steps, &tint);
         }
 
         let maximized = window.is_maximized();
@@ -77,7 +72,8 @@ impl Chrome {
             let left = layout.controls_start() + index as f32 * layout.button_width;
             let hovered = self.hovered == Some(button);
             if hovered {
-                let color = if button == CaptionButton::Close { title.close_hover_color } else { fg };
+                let color =
+                    if button == CaptionButton::Close { title.close_hover_color } else { fg };
                 let alpha = if button == CaptionButton::Close {
                     if self.pressed == Some(button) { 1. } else { 0.88 }
                 } else if self.pressed == Some(button) {
@@ -85,7 +81,13 @@ impl Chrome {
                 } else {
                     title.button_hover_opacity.as_f32()
                 };
-                rects.push(RenderRect::new(left, 0., layout.button_width, height, color, alpha));
+                layout.fill_title(
+                    &mut rects,
+                    left..left + layout.button_width,
+                    alpha,
+                    1,
+                    &|_, _| color,
+                );
             }
             let icon_color = if hovered && button == CaptionButton::Close {
                 Rgb::new(255, 255, 255)
@@ -94,7 +96,7 @@ impl Chrome {
             };
             let side = (10. * scale).round().min(height / 2.).min(layout.button_width / 2.);
             let x = (left + (layout.button_width - side) / 2.).floor();
-            let y = ((height - side) / 2.).floor();
+            let y = edge + ((height - side) / 2.).floor();
             let line = scale.round().max(1.);
             if side < 4. * line {
                 continue;
@@ -127,22 +129,24 @@ impl Chrome {
                 },
             }
         }
-        if normal && config_frame.border {
-            let stroke = |x, y| config_frame.border_color.unwrap_or_else(|| {
-                let backdrop = if config_frame.border_gradient { backdrop(x, y) } else { title_base };
-                if luminance(backdrop) < 128. {
-                    backdrop * 0.65 + Rgb::new(255, 255, 255) * 0.35
-                } else {
-                    backdrop * 0.65
-                }
-            });
-            let thickness = (f32::from(config_frame.border_width.min(16)) * scale).round();
-            push_outline(&mut rects, size, radius, thickness, config_frame.border_opacity.as_f32(), &stroke);
+        if edge > 0. {
+            let stroke =
+                |x, y| palette.color(config_frame.border_color, config_frame.border_gradient, x, y);
+            push_outline(
+                &mut rects,
+                size,
+                layout.radius as i32,
+                edge,
+                config_frame.border_opacity.as_f32(),
+                &stroke,
+            );
         }
         renderer.draw_chrome(size, &glyph_cache.font_metrics(), rects);
 
         if title.show_title && height >= size.cell_height() {
-            let available = (width - 6. * layout.button_width - 2. * scale).max(0.);
+            let available =
+                (width - 2. * layout.control_margin - 6. * layout.button_width - 2. * scale)
+                    .max(0.);
             let max_columns = (available / size.cell_width()) as usize;
             let mut columns = 0;
             let text = window.title().chars().filter(|c| !c.is_control()).take_while(|c| {
@@ -158,16 +162,52 @@ impl Chrome {
             }
 
             if !glyphs.is_empty() {
-                let top = ((height - size.cell_height()) / 2.).floor();
+                let top = edge + ((height - size.cell_height()) / 2.).floor();
                 let left = ((width - glyphs.len() as f32 * size.cell_width()) / 2.).floor();
                 let title_size = size.title_row(left, top);
                 renderer.resize(&title_size);
                 renderer.draw_string_with_alpha(
-                    Point::new(0, Column(0)), fg, center, 0., glyphs.into_iter(), &title_size,
+                    Point::new(0, Column(0)),
+                    fg,
+                    center,
+                    0.,
+                    glyphs.into_iter(),
+                    &title_size,
                     glyph_cache,
                 );
                 renderer.resize(size);
             }
+        }
+    }
+}
+
+impl TitleLayout {
+    /// Keep both the tint and hover overlays inside the inner arc.
+    fn fill_title(
+        self,
+        rects: &mut Vec<RenderRect>,
+        bounds: std::ops::Range<f32>,
+        alpha: f32,
+        steps: usize,
+        sample: &impl Fn(f32, f32) -> Rgb,
+    ) {
+        let inner = (self.radius - self.edge).max(0.);
+        let mut row = 0.;
+        while row < self.height {
+            let remaining = self.outer_height - 2. * self.edge - row;
+            let cut = self.edge + inset(inner, row.min(remaining - 1.));
+            let left = bounds.start.max(cut);
+            let right = bounds.end.min(self.width - cut);
+            let rows = if row >= inner && remaining > inner {
+                (remaining - inner).min(self.height - row)
+            } else {
+                1.
+            };
+            if right > left {
+                let area = [left, self.edge + row, right - left, rows];
+                push_gradient(rects, area, alpha, false, steps, sample);
+            }
+            row += rows;
         }
     }
 }
@@ -188,9 +228,12 @@ fn push_gradient(
         } else {
             (x + start * width, x + end * width, y, y + height)
         };
-        let colors = [sample(left, top), sample(left, bottom), sample(right, top), sample(right, bottom)];
-        rects.push(RenderRect::new(left, top, right - left, bottom - top, colors[0], alpha)
-            .with_corner_colors(colors));
+        let colors =
+            [sample(left, top), sample(left, bottom), sample(right, top), sample(right, bottom)];
+        rects.push(
+            RenderRect::new(left, top, right - left, bottom - top, colors[0], alpha)
+                .with_corner_colors(colors),
+        );
     }
 }
 
@@ -208,10 +251,6 @@ fn push_outline(
         return;
     }
     let band = radius.max(thickness as i32);
-    let inset = |radius: f32, depth: f32| {
-        let distance = (radius - depth - 0.5).max(0.);
-        (radius - (radius * radius - distance * distance).sqrt()).floor()
-    };
     // Draw the rounded ends in scanlines and the long edges as vertical gradients.
     for row in 0..band {
         let y = row as f32;
@@ -223,10 +262,24 @@ fn push_outline(
         };
         for top in [y, height - y - 1.] {
             if y < thickness {
-                push_gradient(rects, [outer, top, width - 2. * outer, 1.], alpha, false, 16, sample);
+                push_gradient(
+                    rects,
+                    [outer, top, width - 2. * outer, 1.],
+                    alpha,
+                    false,
+                    16,
+                    sample,
+                );
             } else if inner > outer {
                 push_gradient(rects, [outer, top, inner - outer, 1.], alpha, false, 1, sample);
-                push_gradient(rects, [width - inner, top, inner - outer, 1.], alpha, false, 1, sample);
+                push_gradient(
+                    rects,
+                    [width - inner, top, inner - outer, 1.],
+                    alpha,
+                    false,
+                    1,
+                    sample,
+                );
             }
         }
     }
@@ -236,8 +289,4 @@ fn push_outline(
             push_gradient(rects, [x, band, thickness, height - 2. * band], alpha, true, 16, sample);
         }
     }
-}
-
-fn luminance(color: Rgb) -> f32 {
-    0.2126 * f32::from(color.r) + 0.7152 * f32::from(color.g) + 0.0722 * f32::from(color.b)
 }

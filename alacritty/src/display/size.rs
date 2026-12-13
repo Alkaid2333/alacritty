@@ -142,11 +142,15 @@ impl SizeInfo<f32> {
         (cw, ch): (f32, f32),
         (px, py): (f32, f32),
         dynamic: bool,
-        title: f32,
+        (title, edge): (f32, f32),
     ) -> Self {
-        let mut size = Self::new(width, height - title, cw, ch, px, py, dynamic);
+        let mut size =
+            Self::new(width - 2. * edge, height - title - 2. * edge, cw, ch, px, py, dynamic);
+        size.width = width;
         size.height = height;
-        size.padding_y += title;
+        size.padding_x += edge;
+        size.padding_y += title + edge;
+        size.padding_bottom += edge;
         size
     }
 
@@ -207,10 +211,19 @@ mod tests {
     #[test]
     fn title_preserves_dynamic_grid_padding() {
         let grid = SizeInfo::new(805., 486., 10., 20., 0., 0., true);
-        let full = SizeInfo::viewport((805., 518.), (10., 20.), (0., 0.), true, 32.);
+        let full = SizeInfo::viewport((805., 518.), (10., 20.), (0., 0.), true, (32., 0.));
         assert_eq!(full.columns(), grid.columns());
         assert_eq!(full.screen_lines(), grid.screen_lines());
         assert_eq!(full.padding_y(), grid.padding_y() + 32.);
         assert_eq!(full.padding_bottom(), grid.padding_bottom());
+    }
+
+    #[test]
+    fn outer_ring_keeps_grid_and_offsets_input() {
+        let full = SizeInfo::viewport((832., 544.), (10., 20.), (0., 0.), true, (32., 16.));
+        assert_eq!((full.columns(), full.screen_lines()), (80, 24));
+        assert_eq!((full.padding_x(), full.padding_y(), full.padding_bottom()), (16., 48., 16.));
+        assert!(!full.contains_point(15, 49));
+        assert!(full.contains_point(17, 49));
     }
 }
