@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Notable changes to the `alacritty_terminal` crate are documented in its
 [CHANGELOG](./alacritty_terminal/CHANGELOG.md).
 
+## 0.18.6 (unreleased)
+
+### Changed
+
+- Group Windows background samples by hue, saturation and value for a shared title bar and outline gradient
+
+### Fixed
+
+- Remove triangular color blocks and seams along rounded edges in Windows gradients
+
 ## 0.18.5 (unreleased)
 
 ### Changed
