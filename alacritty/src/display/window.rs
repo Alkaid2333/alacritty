@@ -476,7 +476,7 @@ impl Window {
         // bottom right corner of the provided area, so exclude just the full-width char to not
         // obscure the cursor and not render popup at the end of the window.
         let width = size.cell_width() as f64 * 2.;
-        let height = size.cell_height as f64;
+        let height = size.cell_height() as f64;
 
         self.window.set_ime_cursor_area(
             PhysicalPosition::new(nspot_x, nspot_y),
