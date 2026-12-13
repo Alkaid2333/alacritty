@@ -208,9 +208,9 @@ With *general.live_config_reload* enabled, changes apply to open windows.
 
 *border_gradient* = _true_ | _false_
 
-	Derive contrasting colors along each edge from the wallpaper or terminal
-	background. Solid backgrounds also produce a gradient. Disable for a
-	uniform sampled color.
+	Group background samples by hue, saturation and brightness to create a
+	continuous gradient shared with the title bar. Solid backgrounds also
+	produce a gradient. Disable for a uniform sampled color.
 	Default: _true_.
 
 Wallpaper samples are cached in _$XDG_CACHE_HOME/alacritty/wallpaper-samples_ or
@@ -239,7 +239,8 @@ These options belong to *[window.borderless.title_bar]*.
 
 *gradient* = _true_ | _false_
 
-	Sample the tint across the title bar. When disabled, use a uniform sampled tint.
+	Use the same background gradient as the outline. When disabled, use a
+	uniform sampled tint.
 	Default: _true_.
 
 *foreground* = _"<color>"_
