@@ -8,6 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Notable changes to the `alacritty_terminal` crate are documented in its
 [CHANGELOG](./alacritty_terminal/CHANGELOG.md).
 
+## 0.18.5 (unreleased)
+
+### Changed
+
+- Windows borderless title bars and outlines now derive contrasting gradients from wallpapers and solid backgrounds
+- Rounded outlines grow outside the terminal grid and title bar. The default outline opacity is 0.95
+
+### Fixed
+
+- Resize restored borderless windows from all four edges and corners
+- Preserve the configured grid when changing outline width in a restored window
+- Honor fullscreen startup on Windows when a grid size is configured
+
 ## 0.18.0-lunaire.3
 
 ### Added
