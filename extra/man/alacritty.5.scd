@@ -212,6 +212,8 @@ With *general.live_config_reload* enabled, changes apply to open windows.
 	Sample the color along each edge. When disabled, use a uniform sampled color.
 	Default: _true_.
 
+The title bar and outline sample the nearest wallpaper edge across gaps.
+If no wallpaper is visible, they use the terminal background color.
 Wallpaper samples are cached in _$XDG_CACHE_HOME/alacritty/wallpaper-samples_ or
 _$HOME/.cache/alacritty/wallpaper-samples_. An XDG cache path must be absolute.
 If _HOME_ is unset on Windows, the user profile is used.

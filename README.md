@@ -191,7 +191,8 @@ double-click to maximize or restore it. Maximized and fullscreen windows use
 square corners and hide the outline. Fullscreen also hides the title bar.
 
 The title bar and outline sample colors from the terminal wallpaper. The gradient
-follows the image position and mask. Set either gradient to `false` for a uniform
+follows the image position and mask. Where the wallpaper leaves a gap, the
+frame samples the nearest edge of the visible image. Set either gradient to `false` for a uniform
 sampled color or supply an explicit color. If the wallpaper is unavailable,
 Alacritty samples the terminal background. Cached wallpaper samples are stored
 under an absolute `$XDG_CACHE_HOME/alacritty/wallpaper-samples` or, by default,

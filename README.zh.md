@@ -76,6 +76,6 @@ close_hover_color = "#bc2935"
 
 省略 `corner_radius` 可使用 `corners` 的 `Round`、`Small` 或 `Square` 预设，设为 `0` 则使用直角。拖动标题栏可移动窗口，双击可最大化或还原。最大化和全屏时使用直角并隐藏描边，全屏时也隐藏标题栏。
 
-标题栏和描边随壁纸位置与遮罩自动采样配色。关闭对应的渐变选项可改用均匀采样色，也可以填入显式色值。壁纸不可用时使用终端背景色。采样缓存放在绝对路径 `$XDG_CACHE_HOME/alacritty/wallpaper-samples` 或默认的 `$HOME/.cache/alacritty/wallpaper-samples`，未设置 `HOME` 时使用 Windows 用户目录。启用热更新后，保存配置即可调整已打开的窗口。
+标题栏和描边随壁纸位置与遮罩自动采样配色。壁纸没有铺满窗口时，留白处沿用最近的壁纸边缘颜色。关闭对应的渐变选项可改用均匀采样色，也可以填入显式色值。壁纸不可见时使用终端背景色。采样缓存放在绝对路径 `$XDG_CACHE_HOME/alacritty/wallpaper-samples` 或默认的 `$HOME/.cache/alacritty/wallpaper-samples`，未设置 `HOME` 时使用 Windows 用户目录。启用热更新后，保存配置即可调整已打开的窗口。
 
 更多选项见 `man 5 alacritty` 和命令生成的模板。Alacritty 按 [Apache 2.0](LICENSE-APACHE) 许可证分发。
