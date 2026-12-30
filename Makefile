@@ -30,6 +30,13 @@ vpath $(DMG_NAME) $(APP_DIR)
 
 all: help
 
+.PHONY: check
+check: ## Check formatting, run Clippy and test the workspace locally
+	cargo fmt --all -- --check
+	cargo clippy --locked --workspace --all-targets -- -D warnings
+	cargo test --locked --workspace
+	cargo test --locked -p alacritty_terminal --no-default-features
+
 help: ## Print this help message
 	@grep -E '^[a-zA-Z._-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-30s\033[0m %s\n", $$1, $$2}'
 
