@@ -1141,9 +1141,8 @@ impl Display {
     pub fn update_config(&mut self, config: &UiConfig) {
         self.renderer.invalidate_background();
         #[cfg(windows)]
-        if self.chrome.enabled() {
+        if self.chrome.update_config(&self.window, &config.window) {
             self.pending_update.dirty = true;
-            self.chrome.invalidate();
         }
         self.damage_tracker.frame().mark_fully_damaged();
         self.damage_tracker.debug = config.debug.highlight_damage;

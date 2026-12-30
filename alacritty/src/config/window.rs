@@ -26,7 +26,7 @@ pub struct WindowConfig {
     /// Draw the window with title bar / borders.
     pub decorations: Decorations,
 
-    /// Experimental Windows client-side decorations.
+    /// Windows client-side decorations.
     pub borderless: Borderless,
 
     /// Startup mode.
@@ -103,8 +103,12 @@ impl Default for WindowConfig {
 pub struct Borderless {
     pub enabled: bool,
     pub corners: BorderlessCorners,
+    pub corner_radius: Option<u16>,
     pub border: bool,
     pub border_color: Option<Rgb>,
+    pub border_gradient: bool,
+    pub border_opacity: Percentage,
+    pub border_width: u16,
     pub title_bar: TitleBar,
 }
 
@@ -113,8 +117,12 @@ impl Default for Borderless {
         Self {
             enabled: false,
             corners: BorderlessCorners::Round,
+            corner_radius: None,
             border: true,
             border_color: None,
+            border_gradient: true,
+            border_opacity: Percentage::new(0.55),
+            border_width: 1,
             title_bar: TitleBar::default(),
         }
     }
@@ -130,7 +138,12 @@ pub enum BorderlessCorners {
 #[derive(ConfigDeserialize, Serialize, Debug, Clone, PartialEq)]
 pub struct TitleBar {
     pub height: u16,
+    pub button_width: u16,
+    pub show_buttons: bool,
     pub color: Option<Rgb>,
+    pub gradient: bool,
+    pub close_hover_color: Rgb,
+    pub button_hover_opacity: Percentage,
     pub foreground: Option<Rgb>,
     pub opacity: Percentage,
     pub show_title: bool,
@@ -140,9 +153,14 @@ impl Default for TitleBar {
     fn default() -> Self {
         Self {
             height: 32,
+            button_width: 46,
+            show_buttons: true,
             color: None,
+            gradient: true,
+            close_hover_color: Rgb::new(188, 41, 53),
+            button_hover_opacity: Percentage::new(0.13),
             foreground: None,
-            opacity: Percentage::new(0.85),
+            opacity: Percentage::new(0.28),
             show_title: true,
         }
     }

@@ -236,6 +236,11 @@ pub enum Subcommands {
     #[cfg(unix)]
     Msg(MessageOptions),
     Migrate(MigrateOptions),
+    /// Generate or reset the commented TOML configuration template.
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
 }
 
 /// Send a message to the Alacritty socket.
@@ -263,6 +268,26 @@ pub enum SocketMessage {
 
     /// Read runtime Alacritty configuration.
     GetConfig(IpcGetConfig),
+}
+
+/// Configuration template operations.
+#[derive(Subcommand, Debug)]
+pub enum ConfigCommand {
+    /// Write a template without replacing an existing file.
+    Generate(ConfigTemplateOptions),
+    /// Back up the current TOML file and replace it with the template.
+    Reset(ConfigTemplateOptions),
+}
+
+#[derive(Args, Debug)]
+pub struct ConfigTemplateOptions {
+    /// Path to the TOML configuration file.
+    #[clap(short, long, value_hint = ValueHint::FilePath, conflicts_with = "stdout")]
+    pub config_file: Option<PathBuf>,
+
+    /// Print the template to standard output without changing files.
+    #[clap(long)]
+    pub stdout: bool,
 }
 
 /// Migrate the configuration file.

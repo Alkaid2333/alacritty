@@ -32,7 +32,7 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event_loop::ActiveEventLoop;
 use winit::monitor::MonitorHandle;
 #[cfg(windows)]
-use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows, WindowExtWindows};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{
     CursorIcon, Fullscreen, ImePurpose, Theme, UserAttentionType, Window as WinitWindow,
@@ -387,6 +387,12 @@ impl Window {
 
     pub fn set_resize_increments(&self, increments: PhysicalSize<f32>) {
         self.window.set_resize_increments(Some(increments));
+    }
+
+    #[cfg(windows)]
+    pub fn update_decorations(&self, config: &WindowConfig) {
+        self.window.set_undecorated_shadow(config.borderless.enabled);
+        self.window.set_decorations(!config.borderless.enabled && config.decorations != Decorations::None);
     }
 
     /// Toggle the window's fullscreen state.

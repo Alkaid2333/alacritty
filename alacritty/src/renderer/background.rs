@@ -15,6 +15,12 @@ use crate::gl::types::{GLint, GLuint};
 use crate::logging::LOG_TARGET_CONFIG;
 use crate::renderer::shader::{ShaderError, ShaderProgram, ShaderVersion};
 
+#[cfg(windows)]
+mod samples;
+
+#[cfg(windows)]
+use self::samples::Samples;
+
 const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Default)]
@@ -27,7 +33,9 @@ pub struct BackgroundRenderer {
 
 impl BackgroundRenderer {
     #[cfg(windows)]
-    pub fn sample_color(&self, config: &Background, base: Rgb) -> Rgb {
+    pub fn sample_color(
+        &self, config: &Background, size: &SizeInfo, base: Rgb, x: f32, y: f32,
+    ) -> Rgb {
         let Some(image) = self.image.as_ref().filter(|_| self.pipeline.is_some()) else {
             return base;
         };
@@ -38,10 +46,19 @@ impl BackgroundRenderer {
         };
         let dim = config.mask.dim.map_or(dim, |dim| dim.as_f32());
         let opacity = config.opacity.as_f32();
-        let alpha = image.average[3] / 255.;
+        let bounds = BackgroundBounds::new(
+            config, (size.width(), size.height()), (image.width, image.height),
+        );
+        let u = (x - bounds.left) / bounds.width;
+        let v = (y - bounds.top) / bounds.height;
+        if !(0. ..=1.).contains(&u) || !(0. ..=1.).contains(&v) {
+            return base;
+        }
+        let sample = image.samples.at(u, v);
+        let alpha = sample[3] / 255.;
         let blend = |index: usize, component: u8| {
             let base = f32::from(component);
-            let image = image.average[index] * (1. - dim) * (1. - tint) + base * alpha * tint;
+            let image = sample[index] * (1. - dim) * (1. - tint) + base * alpha * tint;
             (image * opacity + base * (1. - alpha * opacity)).round() as u8
         };
         Rgb::new(blend(0, base.r), blend(1, base.g), blend(2, base.b))
@@ -89,7 +106,7 @@ impl BackgroundRenderer {
 struct Image {
     texture: GLuint,
     #[cfg(windows)]
-    average: [f32; 4],
+    samples: Samples,
     width: f32,
     height: f32,
 }
@@ -99,7 +116,10 @@ impl Image {
         let mut max_texture_size = 0;
         unsafe { gl::GetIntegerv(gl::MAX_TEXTURE_SIZE, &mut max_texture_size) };
 
-        let file = BufReader::new(File::open(path)?);
+        let file = File::open(path)?;
+        #[cfg(windows)]
+        let cache = samples::Cache::new(path, &file);
+        let file = BufReader::new(file);
         let mut decoder =
             png::Decoder::new_with_limits(file, png::Limits { bytes: MAX_IMAGE_BYTES });
         decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
@@ -134,27 +154,13 @@ impl Image {
         }
 
         #[cfg(windows)]
-        let average = {
-            // Sample the decoded, premultiplied image once, without GPU readback.
-            let mut sums = [0; 4];
-            for y in 0..16 {
-                let row = ((2 * y + 1) * frame.height as usize / 32) * frame.width as usize;
-                for x in 0..16 {
-                    let column = (2 * x + 1) * frame.width as usize / 32;
-                    let index = (row + column) * 4;
-                    for (sum, channel) in sums.iter_mut().zip(&rgba[index..index + 4]) {
-                        *sum += u32::from(*channel);
-                    }
-                }
-            }
-            sums.map(|sum| sum as f32 / 256.)
-        };
+        let samples = Samples::load(cache, &rgba, frame.width as usize, frame.height as usize);
         let mut image = Self {
             texture: 0,
             width: frame.width as f32,
             height: frame.height as f32,
             #[cfg(windows)]
-            average,
+            samples,
         };
         unsafe {
             let mut binding = 0;
