@@ -129,37 +129,22 @@ struct ShellUser {
 }
 
 impl ShellUser {
-    /// look for shell, username, longname, and home dir in the respective environment variables
+    /// Look for the shell, username, and home directory in the environment
     /// before falling back on looking into `passwd`.
     fn from_env() -> Result<Self, IoError> {
+        let vars = (env::var("USER"), env::var("HOME"), env::var("SHELL"));
+        let (user, home, shell) = match vars {
+            (Ok(user), Ok(home), Ok(shell)) => return Ok(Self { user, home, shell }),
+            vars => vars,
+        };
+
         let mut buf = [0; 1024];
-        let pw = get_pw_entry(&mut buf);
-
-        let user = match env::var("USER") {
-            Ok(user) => user,
-            Err(_) => match pw {
-                Ok(ref pw) => pw.name.to_owned(),
-                Err(err) => return Err(err),
-            },
-        };
-
-        let home = match env::var("HOME") {
-            Ok(home) => home,
-            Err(_) => match pw {
-                Ok(ref pw) => pw.dir.to_owned(),
-                Err(err) => return Err(err),
-            },
-        };
-
-        let shell = match env::var("SHELL") {
-            Ok(shell) => shell,
-            Err(_) => match pw {
-                Ok(ref pw) => pw.shell.to_owned(),
-                Err(err) => return Err(err),
-            },
-        };
-
-        Ok(Self { user, home, shell })
+        let pw = get_pw_entry(&mut buf)?;
+        Ok(Self {
+            user: user.unwrap_or_else(|_| pw.name.to_owned()),
+            home: home.unwrap_or_else(|_| pw.dir.to_owned()),
+            shell: shell.unwrap_or_else(|_| pw.shell.to_owned()),
+        })
     }
 }
 
