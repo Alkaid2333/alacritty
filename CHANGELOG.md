@@ -15,10 +15,16 @@ Notable changes to the `alacritty_terminal` crate are documented in its
 - Opt-in borderless windows on Linux under Wayland and X11, with a shared
   title bar, wallpaper gradients, rounded corners and draggable resize edges
 - Local formatting, Clippy and test checks with `make check`
+- Cached wallpaper palettes for title bar and outline gradients with
+  `window.borderless.gradient_mode = "Palette"`
 
 ### Changed
 
 - Skip the Unix user database lookup when the shell environment is complete
+
+### Fixed
+
+- Triangle-shaped color bands in borderless window gradients on desktop OpenGL
 
 ### Removed
 

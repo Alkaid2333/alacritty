@@ -107,6 +107,7 @@ pub struct Borderless {
     pub border: bool,
     pub border_color: Option<Rgb>,
     pub border_gradient: bool,
+    pub gradient_mode: GradientMode,
     pub border_opacity: Percentage,
     pub border_width: u16,
     pub title_bar: TitleBar,
@@ -121,11 +122,18 @@ impl Default for Borderless {
             border: true,
             border_color: None,
             border_gradient: true,
+            gradient_mode: GradientMode::Spatial,
             border_opacity: Percentage::new(0.55),
             border_width: 1,
             title_bar: TitleBar::default(),
         }
     }
+}
+
+#[derive(ConfigDeserialize, Serialize, Debug, Copy, Clone, PartialEq, Eq)]
+pub enum GradientMode {
+    Spatial,
+    Palette,
 }
 
 #[derive(ConfigDeserialize, Serialize, Debug, Copy, Clone, PartialEq, Eq)]

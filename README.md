@@ -170,6 +170,7 @@ border = true
 border_width = 1
 border_opacity = 0.55
 border_gradient = true
+gradient_mode = "Palette"
 # border_color = "#8faeca"
 
 [window.borderless.title_bar]
@@ -190,9 +191,12 @@ Set it to `0` for square corners. Drag the title bar to move the window or
 double-click to maximize or restore it. Maximized and fullscreen windows use
 square corners and hide the outline. Fullscreen also hides the title bar.
 
-The title bar and outline sample colors from the terminal wallpaper. The gradient
-follows the image position and mask. Where the wallpaper leaves a gap, the
-frame samples the nearest edge of the visible image. Set either gradient to `false` for a uniform
+The title bar and outline share `gradient_mode`. The default, `"Spatial"`, follows
+the image position and mask, extending the nearest image edge across gaps.
+`"Palette"` selects up to 12 accents from the whole wallpaper before masking,
+orders them by hue and caches the result. The title uses darker shades of the
+outline colors. With fewer than two usable hues, it falls back to `"Spatial"`.
+Set either gradient to `false` for a uniform
 sampled color or supply an explicit color. If the wallpaper is unavailable,
 Alacritty samples the terminal background. Cached wallpaper samples are stored
 under an absolute `$XDG_CACHE_HOME/alacritty/wallpaper-samples` or, by default,

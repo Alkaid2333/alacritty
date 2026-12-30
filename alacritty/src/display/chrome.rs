@@ -8,7 +8,7 @@ use winit::window::{CursorIcon, ResizeDirection};
 use alacritty_terminal::index::{Column, Point};
 
 use crate::config::UiConfig;
-use crate::config::window::{Borderless, BorderlessCorners, WindowConfig};
+use crate::config::window::{Borderless, BorderlessCorners, GradientMode, WindowConfig};
 use crate::display::SizeInfo;
 use crate::display::color::Rgb;
 use crate::display::window::Window;
@@ -249,10 +249,19 @@ impl Chrome {
         let backdrop =
             |x, y| renderer.background_color(&config.window.background, size, background, x, y);
         let title_base = backdrop(width * 0.5, height * 0.5);
+        let palette = match config_frame.gradient_mode {
+            GradientMode::Palette => renderer.frame_palette(&config.window.background, size),
+            GradientMode::Spatial => None,
+        };
         let tint = |x, y| {
             title.color.unwrap_or_else(|| {
-                let color = if title.gradient { backdrop(x, y) } else { title_base };
-                color * 0.68
+                if !title.gradient {
+                    return title_base * 0.68;
+                }
+                match palette {
+                    Some(colors) => palette_color(colors, x / width) * 0.56,
+                    None => backdrop(x, y) * 0.68,
+                }
             })
         };
         let opacity = title.opacity.as_f32();
@@ -263,7 +272,11 @@ impl Chrome {
         });
         let mut rects = Vec::new();
         if height > 0. && width > 0. && opacity > 0. {
-            let steps = if title.color.is_none() && title.gradient { 16 } else { 1 };
+            let steps = if title.color.is_none() && title.gradient {
+                palette.map_or(16, |colors| colors.len() - 1)
+            } else {
+                1
+            };
             push_gradient(&mut rects, [0., 0., width, height], opacity, false, steps, &tint);
         }
 
@@ -328,6 +341,9 @@ impl Chrome {
         if normal && config_frame.border {
             let stroke = |x, y| {
                 config_frame.border_color.unwrap_or_else(|| {
+                    if let (true, Some(colors)) = (config_frame.border_gradient, palette) {
+                        return outline_color(colors, x / width, y / size.height());
+                    }
                     let backdrop =
                         if config_frame.border_gradient { backdrop(x, y) } else { title_base };
                     if luminance(backdrop) < 128. {
@@ -413,6 +429,22 @@ impl Chrome {
         self.frame.configure(window, config, radius, size, normal);
         radius
     }
+}
+
+fn palette_color(colors: &[[u8; 3]], position: f32) -> Rgb {
+    let last = colors.len() - 1;
+    let t = position.clamp(0., 1.) * last as f32;
+    let left = colors[t as usize];
+    let right = colors[(t as usize + 1).min(last)];
+    let [r, g, b] = std::array::from_fn(|i| {
+        (f32::from(left[i]) * (1. - t.fract()) + f32::from(right[i]) * t.fract()).round() as u8
+    });
+    Rgb::new(r, g, b)
+}
+
+// Reverse alternate edges so each corner joins the same palette endpoint.
+fn outline_color(colors: &[[u8; 3]], u: f32, v: f32) -> Rgb {
+    palette_color(colors, u * (1. - v) + (1. - u) * v)
 }
 
 fn push_gradient(
@@ -507,6 +539,25 @@ fn luminance(color: Rgb) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn palette_interpolates_and_meets_at_all_four_corners() {
+        let colors = [[0, 40, 200], [240, 120, 0]];
+        let start = Rgb::new(0, 40, 200);
+        let end = Rgb::new(240, 120, 0);
+        assert_eq!(palette_color(&colors, 0.5), Rgb::new(120, 80, 100));
+        assert_eq!(outline_color(&colors, 0., 0.), start);
+        assert_eq!(outline_color(&colors, 1., 0.), end);
+        assert_eq!(outline_color(&colors, 1., 1.), start);
+        assert_eq!(outline_color(&colors, 0., 1.), end);
+        for t in [0.25, 0.5, 0.75] {
+            let color = palette_color(&colors, t);
+            assert_eq!(outline_color(&colors, t, 0.), color);
+            assert_eq!(outline_color(&colors, 0., t), color);
+            assert_eq!(outline_color(&colors, 1. - t, 1.), color);
+            assert_eq!(outline_color(&colors, 1., 1. - t), color);
+        }
+    }
 
     #[test]
     fn caption_controls_follow_the_right_edge() {

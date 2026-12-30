@@ -207,12 +207,20 @@ With *general.live_config_reload* enabled, changes apply to open windows.
 
 	Outline opacity from 0.0 to 1.0. Default: _0.55_.
 
+*gradient_mode* = _"Spatial"_ | _"Palette"_
+
+	Choose how the title bar and outline obtain their gradient colors.
+	_"Spatial"_ follows the wallpaper position and mask, extending the
+	nearest image edge across gaps. _"Palette"_ selects up to 12 accents
+	from the entire image before masking and caches them in hue order.
+	The title uses darker shades of the outline colors. Fewer than two
+	usable hues fall back to _"Spatial"_. Default: _"Spatial"_.
+
 *border_gradient* = _true_ | _false_
 
 	Sample the color along each edge. When disabled, use a uniform sampled color.
 	Default: _true_.
 
-The title bar and outline sample the nearest wallpaper edge across gaps.
 If no wallpaper is visible, they use the terminal background color.
 Wallpaper samples are cached in _$XDG_CACHE_HOME/alacritty/wallpaper-samples_ or
 _$HOME/.cache/alacritty/wallpaper-samples_. An XDG cache path must be absolute.

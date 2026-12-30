@@ -33,6 +33,17 @@ pub struct BackgroundRenderer {
 
 impl BackgroundRenderer {
     #[cfg(any(windows, target_os = "linux"))]
+    pub fn frame_palette(&self, config: &Background, size: &SizeInfo) -> Option<&[[u8; 3]]> {
+        let image = self.image.as_ref()?;
+        let viewport = (size.width(), size.height());
+        let bounds = BackgroundBounds::new(config, viewport, (image.width, image.height));
+        if self.pipeline.is_none() || config.opacity.as_f32() == 0. || !bounds.visible(viewport) {
+            return None;
+        }
+        image.samples.palette()
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn sample_color(
         &self,
         config: &Background,
@@ -214,18 +225,22 @@ struct BackgroundBounds {
 
 impl BackgroundBounds {
     #[cfg(any(windows, target_os = "linux"))]
+    fn visible(&self, (width, height): (f32, f32)) -> bool {
+        self.left < width
+            && self.top < height
+            && self.left + self.width > 0.
+            && self.top + self.height > 0.
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
     fn frame_sample(
         &self,
         samples: &Samples,
-        (width, height): (f32, f32),
+        viewport: (f32, f32),
         x: f32,
         y: f32,
     ) -> Option<[f32; 4]> {
-        if self.left >= width
-            || self.top >= height
-            || self.left + self.width <= 0.
-            || self.top + self.height <= 0.
-        {
+        if !self.visible(viewport) {
             return None;
         }
 

@@ -217,6 +217,11 @@ impl Renderer {
     }
 
     #[cfg(any(windows, target_os = "linux"))]
+    pub fn frame_palette(&self, config: &Background, size: &SizeInfo) -> Option<&[[u8; 3]]> {
+        self.background.frame_palette(config, size)
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn background_color(
         &self,
         config: &Background,

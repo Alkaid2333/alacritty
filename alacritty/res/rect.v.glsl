@@ -7,7 +7,8 @@ varying mediump vec4 color;
 layout (location = 0) in vec2 aPos;
 layout (location = 1) in vec4 aColor;
 
-flat out vec4 color;
+// Window gradients share these triangles with solid terminal rectangles.
+out vec4 color;
 #endif
 
 void main() {
