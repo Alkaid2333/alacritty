@@ -55,13 +55,13 @@ use crate::renderer::{self, GlyphCache, Renderer, platform};
 use crate::scheduler::{Scheduler, TimerId, Topic};
 use crate::string::{ShortenDirection, StrShortener};
 
+#[cfg(any(windows, target_os = "linux"))]
+pub mod chrome;
 pub mod color;
 pub mod content;
 pub mod cursor;
 pub mod hint;
 pub mod window;
-#[cfg(windows)]
-pub mod windows;
 
 mod bell;
 mod damage;
@@ -271,7 +271,7 @@ impl SizeInfo<f32> {
     }
 
     /// Add a client-side title bar above the existing grid.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     fn with_title_bar(mut self, height: f32) -> Self {
         self.height += height;
         self.padding_y += height;
@@ -414,8 +414,8 @@ pub struct Display {
     context: ManuallyDrop<PossiblyCurrentContext>,
     renderer_reset_pending: bool,
 
-    #[cfg(windows)]
-    pub chrome: windows::Chrome,
+    #[cfg(any(windows, target_os = "linux"))]
+    pub chrome: chrome::Chrome,
 
     glyph_cache: GlyphCache,
     meter: Meter,
@@ -441,14 +441,14 @@ impl Display {
         let metrics = glyph_cache.font_metrics();
         let (cell_width, cell_height) = compute_cell_size(config, &metrics);
 
-        #[cfg(windows)]
-        let chrome = windows::Chrome::new(config.window.borderless.enabled);
+        #[cfg(any(windows, target_os = "linux"))]
+        let chrome = chrome::Chrome::new(config.window.borderless.enabled);
 
         // Resize the window to account for the user configured size.
         if let Some(dimensions) = config.window.dimensions() {
             #[allow(unused_mut)]
             let mut size = window_size(config, dimensions, cell_width, cell_height, scale_factor);
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             if config.window.fullscreen().is_none() {
                 size.height += chrome.height(&window, &config.window.borderless, f32::MAX) as u32;
             }
@@ -477,13 +477,13 @@ impl Display {
         let padding = config.window.padding(window.scale_factor as f32);
         let viewport_size = window.inner_size();
 
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let title_height = if config.window.fullscreen().is_some() {
             0.
         } else {
             chrome.height(&window, &config.window.borderless, viewport_size.height as f32)
         };
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         let title_height = 0.;
 
         // Create new size with at least one column and row.
@@ -497,7 +497,7 @@ impl Display {
             config.window.dynamic_padding && config.window.dimensions().is_none(),
         );
 
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let size_info = size_info.with_title_bar(title_height);
 
         info!("Cell size: {cell_width} x {cell_height}");
@@ -565,7 +565,7 @@ impl Display {
             renderer_preference: config.debug.renderer,
             surface: Some(surface),
             renderer_reset_pending: false,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             chrome,
             colors: List::from(&config.colors),
             frame_timer: FrameTimer::new(),
@@ -762,9 +762,9 @@ impl Display {
 
         let padding = config.window.padding(self.window.scale_factor as f32);
 
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let title_height = self.chrome.height(&self.window, &config.window.borderless, height);
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         let title_height = 0.;
 
         let mut new_size = SizeInfo::new(
@@ -777,7 +777,7 @@ impl Display {
             config.window.dynamic_padding,
         );
 
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         {
             new_size = new_size.with_title_bar(title_height);
         }
@@ -1098,9 +1098,13 @@ impl Display {
             self.draw_hyperlink_preview(config, cursor_point, display_offset);
         }
 
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         self.chrome.draw(
-            &self.window, config, &self.size_info, &mut self.renderer, &mut self.glyph_cache,
+            &self.window,
+            config,
+            &self.size_info,
+            &mut self.renderer,
+            &mut self.glyph_cache,
             background_color,
         );
 
@@ -1137,10 +1141,22 @@ impl Display {
         Ok(())
     }
 
+    /// Wayland damage from terminal cells excludes the client-side title.
+    #[cfg(any(windows, target_os = "linux"))]
+    pub fn damage_title(&mut self) -> bool {
+        let size = &self.size_info;
+        let height = (size.padding_y() - size.padding_bottom()) as i32;
+        if height == 0 {
+            return false;
+        }
+        self.damage_tracker.frame().add_viewport_rect(size, 0, 0, size.width() as i32, height);
+        true
+    }
+
     /// Update to a new configuration.
     pub fn update_config(&mut self, config: &UiConfig) {
         self.renderer.invalidate_background();
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         if self.chrome.update_config(&self.window, &config.window) {
             self.pending_update.dirty = true;
         }

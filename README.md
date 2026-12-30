@@ -13,8 +13,8 @@
 
 ## Alacritty Lunaire
 
-Alacritty Lunaire is a fork of Alacritty with an opt-in Windows borderless
-window, wallpaper and background masks, modular TOML and Lua 5.4 configuration,
+Alacritty Lunaire is a fork of Alacritty with opt-in borderless windows on
+Linux and Windows, wallpaper and background masks, modular TOML and Lua 5.4 configuration,
 and commented configuration templates. The [Lunaire releases page](https://github.com/Alkaid2333/alacritty/releases)
 offers Windows x64 and ARM64 installers and portable executables, a universal
 macOS DMG, and supplemental Linux files. See [INSTALL.md](INSTALL.md) for source
@@ -154,10 +154,13 @@ Paths are relative to the config that declares them. Lua files return a table wi
 the same keys as TOML. For example, `local.lua` could contain
 `return { font = { size = 10 + 2 }, window = { opacity = 0.9 } }`.
 
-### Windows borderless window
+### Borderless windows on Linux and Windows
 
 Add these settings to your appearance module. Dimensions are in logical pixels
-and follow Windows display scaling.
+and follow display scaling. On Linux, drag an edge or corner to resize.
+Wayland and X11 delegate window operations to the compositor or window manager.
+Tiling compositors such as niri may handle maximize and minimize differently.
+Use a compositing window manager for transparent corners on X11.
 
 ```toml
 [window.borderless]

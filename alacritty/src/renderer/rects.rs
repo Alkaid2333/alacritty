@@ -30,10 +30,19 @@ pub struct RenderRect {
 
 impl RenderRect {
     pub fn new(x: f32, y: f32, width: f32, height: f32, color: Rgb, alpha: f32) -> Self {
-        RenderRect { kind: RectKind::Normal, x, y, width, height, color, corner_colors: None, alpha }
+        RenderRect {
+            kind: RectKind::Normal,
+            x,
+            y,
+            width,
+            height,
+            color,
+            corner_colors: None,
+            alpha,
+        }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn with_corner_colors(mut self, colors: [Rgb; 4]) -> Self {
         self.corner_colors = Some(colors);
         self
@@ -324,7 +333,7 @@ impl RectRenderer {
         Ok(Self { vao, vbo, programs, vertices: Default::default() })
     }
 
-    pub fn draw(&mut self, size_info: &SizeInfo, metrics: &Metrics, rects: Vec<RenderRect>) {
+    pub fn draw(&mut self, size_info: &SizeInfo, metrics: &Metrics, rects: &[RenderRect]) {
         unsafe {
             // Bind VAO to enable vertex attribute slots.
             gl::BindVertexArray(self.vao);
@@ -338,7 +347,7 @@ impl RectRenderer {
 
         // Build rect vertices vector.
         self.vertices.iter_mut().for_each(|vertices| vertices.clear());
-        for rect in &rects {
+        for rect in rects {
             Self::add_rect(&mut self.vertices[rect.kind as usize], half_width, half_height, rect);
         }
 

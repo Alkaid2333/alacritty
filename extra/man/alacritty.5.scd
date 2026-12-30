@@ -166,12 +166,16 @@ This section documents the *[window]* table of the configuration file.
 
 	Default: _false_
 
-## BORDERLESS (WINDOWS)
+## BORDERLESS (LINUX AND WINDOWS)
 
 Use *[window.borderless]* to enable a client-rendered title bar over the
 terminal background. Drag it to move the window or double-click to maximize
 or restore it. Fullscreen hides the title bar. Maximized and fullscreen
 windows use square corners and hide the outline.
+
+On Linux, drag the edges or corners to resize. The compositor or window
+manager controls which window operations are available. Transparent corners
+on X11 require a compositor.
 
 With *general.live_config_reload* enabled, changes apply to open windows.
 
@@ -181,7 +185,7 @@ With *general.live_config_reload* enabled, changes apply to open windows.
 
 *corners* = _"Round"_ | _"Small"_ | _"Square"_
 
-	Windows corner preference when *corner_radius* is omitted. Default: _"Round"_.
+	Corner preset when *corner_radius* is omitted. Default: _"Round"_.
 
 *corner_radius* = _<integer>_
 

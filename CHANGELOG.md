@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 Notable changes to the `alacritty_terminal` crate are documented in its
 [CHANGELOG](./alacritty_terminal/CHANGELOG.md).
 
+## 0.18.5-beta.1
+
+### Added
+
+- Opt-in borderless windows on Linux under Wayland and X11, with a shared
+  title bar, wallpaper gradients, rounded corners and draggable resize edges
+- Local formatting, Clippy and test checks with `make check`
+
+### Changed
+
+- Skip the Unix user database lookup when the shell environment is complete
+
+### Removed
+
+- Hosted CI and automatic release uploads
+
 ## 0.18.0-lunaire.3
 
 ### Added
