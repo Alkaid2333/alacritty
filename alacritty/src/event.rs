@@ -32,8 +32,6 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop, EventLoopProxy};
 use winit::raw_window_handle::HasDisplayHandle;
-#[cfg(windows)]
-use winit::window::CursorIcon;
 use winit::window::WindowId;
 
 use alacritty_terminal::event::{Event as TerminalEvent, EventListener, Notify};
@@ -1895,12 +1893,16 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
         self.ctx.terminal.exit();
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     fn caption_mouse_input(&mut self, state: ElementState, button: MouseButton) -> bool {
-        use crate::display::windows::CaptionButton;
+        use crate::display::chrome::CaptionButton;
 
-        let (handled, action) = self.ctx.display.chrome.mouse_input(state, button == MouseButton::Left);
+        let (handled, action) = self.ctx.display.chrome.mouse_input(state, button);
         if handled {
+            if state == ElementState::Pressed && button == MouseButton::Left {
+                self.ctx.display.chrome.start_drag(&self.ctx.display.window);
+            }
+            self.ctx.display.damage_title();
             *self.ctx.dirty = true;
         }
         match action {
@@ -1943,12 +1945,20 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                     TerminalEvent::Title(title) => {
                         if !self.ctx.preserve_title && self.ctx.config.window.dynamic_title {
                             self.ctx.window().set_title(title);
+                            #[cfg(any(windows, target_os = "linux"))]
+                            {
+                                *self.ctx.dirty |= self.ctx.display.damage_title();
+                            }
                         }
                     },
                     TerminalEvent::ResetTitle => {
                         let window_config = &self.ctx.config.window;
                         if !self.ctx.preserve_title && window_config.dynamic_title {
                             self.ctx.display.window.set_title(window_config.identity.title.clone());
+                            #[cfg(any(windows, target_os = "linux"))]
+                            {
+                                *self.ctx.dirty |= self.ctx.display.damage_title();
+                            }
                         }
                     },
                     TerminalEvent::Bell => {
@@ -2046,7 +2056,7 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                     WindowEvent::ModifiersChanged(modifiers) => self.modifiers_input(modifiers),
                     WindowEvent::MouseInput { state, button, .. } => {
                         self.ctx.window().set_mouse_visible(true);
-                        #[cfg(windows)]
+                        #[cfg(any(windows, target_os = "linux"))]
                         if self.caption_mouse_input(state, button) {
                             return;
                         }
@@ -2054,14 +2064,18 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                     },
                     WindowEvent::CursorMoved { position, .. } => {
                         self.ctx.window().set_mouse_visible(true);
-                        #[cfg(windows)]
+                        #[cfg(any(windows, target_os = "linux"))]
                         {
-                            let (inside, redraw) = self.ctx.display.chrome.move_pointer(position.x, position.y);
-                            *self.ctx.dirty |= redraw;
-                            if inside {
+                            let (cursor, redraw) =
+                                self.ctx.display.chrome.move_pointer(position.x, position.y);
+                            if redraw {
+                                self.ctx.display.damage_title();
+                                *self.ctx.dirty = true;
+                            }
+                            if let Some(cursor) = cursor {
                                 self.ctx.mouse.inside_text_area = false;
                                 self.ctx.mouse.hint_highlight_dirty = true;
-                                self.ctx.window().set_mouse_cursor(CursorIcon::Default);
+                                self.ctx.window().set_mouse_cursor(cursor);
                                 return;
                             }
                         }
@@ -2069,6 +2083,10 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                     },
                     WindowEvent::MouseWheel { delta, phase, .. } => {
                         self.ctx.window().set_mouse_visible(true);
+                        #[cfg(any(windows, target_os = "linux"))]
+                        if self.ctx.display.chrome.contains_pointer() {
+                            return;
+                        }
                         self.mouse_wheel_input(delta, phase);
                     },
                     WindowEvent::Touch(touch) => self.touch(touch),
@@ -2099,8 +2117,11 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                         self.ctx.paste(&(path + " "), true);
                     },
                     WindowEvent::CursorLeft { .. } => {
-                        #[cfg(windows)]
-                        { *self.ctx.dirty |= self.ctx.display.chrome.pointer_left(); }
+                        #[cfg(any(windows, target_os = "linux"))]
+                        if self.ctx.display.chrome.pointer_left() {
+                            self.ctx.display.damage_title();
+                            *self.ctx.dirty = true;
+                        }
                         self.ctx.mouse.inside_text_area = false;
 
                         if self.ctx.display().highlighted_hint.is_some() {

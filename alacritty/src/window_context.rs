@@ -324,7 +324,7 @@ impl WindowContext {
             self.display.window.set_title(self.config.window.identity.title.clone());
         }
 
-        let opaque = self.config.window_opacity() >= 1.;
+        let opaque = !self.config.window.needs_transparency();
 
         // Disable shadows for transparent windows on macOS.
         #[cfg(target_os = "macos")]
@@ -392,7 +392,7 @@ impl WindowContext {
         match self.display.process_renderer_update() {
             #[cfg(windows)]
             Ok(true) if self.config.window_opacity() < 1. => {
-                crate::display::windows::restore_transparency(&self.display.window);
+                crate::display::chrome::windows::restore_transparency(&self.display.window);
             },
             Ok(_) => (),
             Err(err) => {

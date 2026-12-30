@@ -2,7 +2,7 @@
 
 [English](README.md) · [下载稳定版](https://github.com/Alkaid2333/alacritty/releases)
 
-Alacritty Lunaire 是基于 Alacritty 的 GPU 加速终端模拟器分支。它支持 Windows 无边框窗口、壁纸和背景遮罩、TOML 与 Lua 5.4 模块化配置，以及带注释的配置模板。
+Alacritty Lunaire 是基于 Alacritty 的 GPU 加速终端模拟器分支。它支持 Linux 和 Windows 无边框窗口、壁纸和背景遮罩、TOML 与 Lua 5.4 模块化配置，以及带注释的配置模板。
 
 ## 安装
 
@@ -47,9 +47,9 @@ blur_radius = 8.0
 
 可用的壁纸布局包括 `Stretch`、`Cover`、`Contain`、`Custom`、`FitWidth`、`FitHeight` 和 `Center`。普通 Lua 配置模块返回配置表。Lua 钩子在导入合并后执行，接收当前配置并返回要覆盖的设置。修改主配置、导入模块或钩子会触发热更新。
 
-## Windows 无边框窗口
+## Linux 和 Windows 无边框窗口
 
-把以下设置加入外观模块。尺寸以逻辑像素计，随 Windows 显示缩放调整。
+把以下设置加入外观模块。尺寸以逻辑像素计，随显示缩放调整。Linux 下可以拖动边缘或角落调整大小。Wayland 和 X11 会把窗口操作交给合成器或窗口管理器，niri 等平铺桌面对最大化和最小化的处理可能不同。X11 下透明圆角需要启用桌面合成。
 
 ```toml
 [window.borderless]

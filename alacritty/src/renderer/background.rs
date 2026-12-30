@@ -15,10 +15,10 @@ use crate::gl::types::{GLint, GLuint};
 use crate::logging::LOG_TARGET_CONFIG;
 use crate::renderer::shader::{ShaderError, ShaderProgram, ShaderVersion};
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod samples;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use self::samples::Samples;
 
 const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -32,9 +32,14 @@ pub struct BackgroundRenderer {
 }
 
 impl BackgroundRenderer {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn sample_color(
-        &self, config: &Background, size: &SizeInfo, base: Rgb, x: f32, y: f32,
+        &self,
+        config: &Background,
+        size: &SizeInfo,
+        base: Rgb,
+        x: f32,
+        y: f32,
     ) -> Rgb {
         let Some(image) = self.image.as_ref().filter(|_| self.pipeline.is_some()) else {
             return base;
@@ -47,7 +52,9 @@ impl BackgroundRenderer {
         let dim = config.mask.dim.map_or(dim, |dim| dim.as_f32());
         let opacity = config.opacity.as_f32();
         let bounds = BackgroundBounds::new(
-            config, (size.width(), size.height()), (image.width, image.height),
+            config,
+            (size.width(), size.height()),
+            (image.width, image.height),
         );
         let u = (x - bounds.left) / bounds.width;
         let v = (y - bounds.top) / bounds.height;
@@ -105,7 +112,7 @@ impl BackgroundRenderer {
 #[derive(Debug)]
 struct Image {
     texture: GLuint,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     samples: Samples,
     width: f32,
     height: f32,
@@ -117,7 +124,7 @@ impl Image {
         unsafe { gl::GetIntegerv(gl::MAX_TEXTURE_SIZE, &mut max_texture_size) };
 
         let file = File::open(path)?;
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let cache = samples::Cache::new(path, &file);
         let file = BufReader::new(file);
         let mut decoder =
@@ -153,13 +160,13 @@ impl Image {
             rgba.extend_from_slice(&[premultiply(r), premultiply(g), premultiply(b), a]);
         }
 
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let samples = Samples::load(cache, &rgba, frame.width as usize, frame.height as usize);
         let mut image = Self {
             texture: 0,
             width: frame.width as f32,
             height: frame.height as f32,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             samples,
         };
         unsafe {

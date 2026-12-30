@@ -29,7 +29,7 @@
 # option_as_alt = "None"  # macOS only
 # level = "Normal"
 
-# [window.borderless]  # Windows only
+# [window.borderless]  # Linux (Wayland/X11) and Windows
 # enabled = false
 # corners = "Round"
 # corner_radius = 12  # Logical pixels; omit to use corners.

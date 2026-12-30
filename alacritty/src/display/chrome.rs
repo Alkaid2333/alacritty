@@ -1,33 +1,9 @@
 use std::cell::Cell;
-use std::io;
 use std::rc::Rc;
 
-use log::debug;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Dwm::{
-    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_BORDER_COLOR,
-    DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT,
-    DWMWCP_DONOTROUND, DWMWCP_ROUND,
-    DWMWCP_ROUNDSMALL, DwmEnableBlurBehindWindow, DwmSetWindowAttribute,
-};
-use windows_sys::Win32::Graphics::Gdi::{
-    CreateRectRgn, CreateRoundRectRgn, DeleteObject, ScreenToClient, SetWindowRgn,
-};
-use windows_sys::Win32::System::RemoteDesktop::{
-    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
-};
-use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, HTCAPTION, HTCLIENT, WM_DISPLAYCHANGE, WM_DWMCOMPOSITIONCHANGED, WM_NCDESTROY,
-    WM_NCHITTEST, WM_WTSSESSION_CHANGE,
-    WTS_CONSOLE_CONNECT, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_CONNECT, WTS_REMOTE_DISCONNECT,
-    WTS_SESSION_REMOTE_CONTROL,
-};
 use unicode_width::UnicodeWidthChar;
-use winit::event::ElementState;
-use winit::event_loop::EventLoopProxy;
-use winit::raw_window_handle::RawWindowHandle;
-use winit::window::WindowId;
+use winit::event::{ElementState, MouseButton};
+use winit::window::{CursorIcon, ResizeDirection};
 
 use alacritty_terminal::index::{Column, Point};
 
@@ -38,106 +14,42 @@ use crate::display::color::Rgb;
 use crate::display::window::Window;
 use crate::renderer::rects::RenderRect;
 use crate::renderer::{GlyphCache, Renderer};
-use crate::event::{Event, EventType};
 
-struct DisplayNotifications {
-    proxy: EventLoopProxy<Event>,
-    window_id: WindowId,
-    title: Rc<Cell<TitleLayout>>,
-}
+#[cfg(windows)]
+pub mod windows;
+#[cfg(windows)]
+use windows::PlatformFrame;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux::PlatformFrame;
 
-fn watch_display_changes(
-    window: &Window,
-    proxy: EventLoopProxy<Event>,
-    title: Rc<Cell<TitleLayout>>,
-) {
-    let RawWindowHandle::Win32(handle) = window.raw_window_handle() else { return };
-    let hwnd = handle.hwnd.get() as HWND;
-    let state = Box::into_raw(Box::new(DisplayNotifications { proxy, window_id: window.id(), title }));
+/// Platform-specific window shaping and pointer actions. Windows handles move and
+/// resize through WM_NCHITTEST, while Linux requires the current pointer serial.
+trait FrameBackend: Default {
+    fn configure(
+        &mut self,
+        window: &Window,
+        config: &Borderless,
+        radius: i32,
+        size: &SizeInfo,
+        normal: bool,
+    );
+    fn reset(&mut self, window: &Window);
 
-    // The subclass and its data live on the window thread until WM_NCDESTROY.
-    unsafe {
-        if SetWindowSubclass(hwnd, Some(display_changed), 0, state as usize) == 0 {
-            drop(Box::from_raw(state));
-            debug!(
-                "Could not subscribe to display changes for {:?}: {}",
-                window.id(),
-                io::Error::last_os_error()
-            );
-        } else if WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) == 0 {
-            debug!(
-                "Could not subscribe to session changes for {:?}: {}",
-                window.id(),
-                io::Error::last_os_error()
-            );
-        }
+    fn resize_edge(&self, _x: f64, _y: f64) -> Option<ResizeDirection> {
+        None
     }
-}
 
-unsafe extern "system" fn display_changed(
-    hwnd: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-    subclass_id: usize,
-    data: usize,
-) -> LRESULT {
-    let state = data as *mut DisplayNotifications;
-    let session_changed = message == WM_WTSSESSION_CHANGE
-        && matches!(
-            wparam as u32,
-            WTS_CONSOLE_CONNECT
-                | WTS_CONSOLE_DISCONNECT
-                | WTS_REMOTE_CONNECT
-                | WTS_REMOTE_DISCONNECT
-                | WTS_SESSION_REMOTE_CONTROL
-        );
-    unsafe {
-        if message == WM_NCDESTROY {
-            RemoveWindowSubclass(hwnd, Some(display_changed), subclass_id);
-            WTSUnRegisterSessionNotification(hwnd);
-            drop(Box::from_raw(state));
-        } else if matches!(message, WM_DISPLAYCHANGE | WM_DWMCOMPOSITIONCHANGED) || session_changed
-        {
-            let state = &*state;
-            let _ = state.proxy.send_event(Event::new(EventType::DisplayChanged, state.window_id));
-        }
-        let layout = (message == WM_NCHITTEST).then(|| (*state).title.get());
-        let result = DefSubclassProc(hwnd, message, wparam, lparam);
-        if let Some(layout) = layout.filter(|_| result == HTCLIENT as LRESULT) {
-            let mut point = POINT { x: lparam as i16 as i32, y: (lparam >> 16) as i16 as i32 };
-            if layout.height > 0. && ScreenToClient(hwnd, &mut point) != 0
-                && point.y >= 0 && (point.y as f32) < layout.height
-                && point.x >= 0 && (point.x as f32) < layout.controls_start()
-            {
-                return HTCAPTION as LRESULT;
-            }
-        }
-        result
+    fn start_drag(
+        &mut self,
+        _window: &Window,
+        _edge: Option<ResizeDirection>,
+        _position: (f64, f64),
+    ) {
     }
-}
 
-pub fn restore_transparency(window: &Window) {
-    let RawWindowHandle::Win32(handle) = window.raw_window_handle() else { return };
-    let hwnd = handle.hwnd.get() as HWND;
-    unsafe {
-        // Match Winit's creation-time DWM setup so the compositor uses the client area's alpha.
-        let region = CreateRectRgn(0, 0, -1, -1);
-        if region.is_null() {
-            return;
-        }
-        let blur = DWM_BLURBEHIND {
-            dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
-            fEnable: 1,
-            hRgnBlur: region,
-            fTransitionOnMaximized: 0,
-        };
-        let result = DwmEnableBlurBehindWindow(hwnd, &blur);
-        DeleteObject(region);
-        if result < 0 {
-            debug!("Could not restore DWM transparency for {:?}: {result:#x}", window.id());
-        }
-    }
+    fn clip(&self, _renderer: &mut Renderer, _size: &SizeInfo, _glyphs: &GlyphCache) {}
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -145,13 +57,6 @@ struct TitleLayout {
     width: f32,
     height: f32,
     button_width: f32,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Frame {
-    corners: i32,
-    border: u32,
-    region: Option<(i32, i32, i32)>,
 }
 
 impl TitleLayout {
@@ -165,7 +70,8 @@ impl TitleLayout {
         {
             return None;
         }
-        let index = ((x - f64::from(self.controls_start())) / f64::from(self.button_width)) as usize;
+        let index =
+            ((x - f64::from(self.controls_start())) / f64::from(self.button_width)) as usize;
         CaptionButton::ALL.get(index).copied()
     }
 }
@@ -184,18 +90,24 @@ impl CaptionButton {
 pub struct Chrome {
     enabled: bool,
     layout: Rc<Cell<TitleLayout>>,
-    frame: Option<Frame>,
+    frame: PlatformFrame,
+    pointer: Option<(f64, f64)>,
     hovered: Option<CaptionButton>,
     pressed: Option<CaptionButton>,
+    captured: Vec<MouseButton>,
 }
 
 impl Chrome {
     pub fn new(enabled: bool) -> Self {
-        Self { enabled, layout: Rc::default(), frame: None, hovered: None, pressed: None }
-    }
-
-    pub fn watch_display_changes(&self, window: &Window, proxy: EventLoopProxy<Event>) {
-        watch_display_changes(window, proxy, self.layout.clone());
+        Self {
+            enabled,
+            layout: Rc::default(),
+            frame: PlatformFrame::default(),
+            pointer: None,
+            hovered: None,
+            pressed: None,
+            captured: Vec::new(),
+        }
     }
 
     pub fn update_config(&mut self, window: &Window, config: &WindowConfig) -> bool {
@@ -204,12 +116,11 @@ impl Chrome {
         if changed {
             self.enabled = enabled;
             self.layout.set(TitleLayout::default());
+            self.pointer = None;
             self.hovered = None;
             self.pressed = None;
             if !enabled {
-                self.apply_frame(window, Frame {
-                    corners: DWMWCP_DEFAULT, border: DWMWA_COLOR_DEFAULT, region: None,
-                });
+                self.frame.reset(window);
             }
             window.update_decorations(config);
         }
@@ -225,37 +136,72 @@ impl Chrome {
             .min((height - 1.).max(0.))
     }
 
-    pub fn move_pointer(&mut self, x: f64, y: f64) -> (bool, bool) {
+    pub fn move_pointer(&mut self, x: f64, y: f64) -> (Option<CursorIcon>, bool) {
+        if !self.enabled {
+            return (None, false);
+        }
         let layout = self.layout.get();
-        let hovered = layout.control_at(x, y);
+        let edge = self.frame.resize_edge(x, y);
+        let hovered = layout.control_at(x, y).filter(|_| edge.is_none());
         let redraw = self.hovered != hovered;
         self.hovered = hovered;
         let inside_bar = (0. ..f64::from(layout.height)).contains(&y);
-        (inside_bar, redraw)
+        let cursor = edge.map(CursorIcon::from).or(inside_bar.then_some(CursorIcon::Default));
+        self.pointer = cursor.map(|_| (x, y));
+        (cursor, redraw)
     }
 
     pub fn pointer_left(&mut self) -> bool {
+        self.pointer = None;
         self.hovered.take().is_some()
+    }
+
+    pub fn contains_pointer(&self) -> bool {
+        self.pointer.is_some()
+    }
+
+    pub fn start_drag(&mut self, window: &Window) {
+        if let Some((x, y)) = self.pointer.filter(|_| self.hovered.is_none()) {
+            self.frame.start_drag(window, self.frame.resize_edge(x, y), (x, y));
+        }
     }
 
     pub fn mouse_input(
         &mut self,
         state: ElementState,
-        left: bool,
+        button: MouseButton,
     ) -> (bool, Option<CaptionButton>) {
-        if !left {
-            return (self.hovered.is_some(), None);
+        // Release belongs to the surface where the press started, even after a drag.
+        match state {
+            ElementState::Pressed if !self.contains_pointer() => {
+                self.captured.retain(|b| *b != button);
+                return (false, None);
+            },
+            ElementState::Pressed => {
+                if !self.captured.contains(&button) {
+                    self.captured.push(button);
+                }
+            },
+            ElementState::Released => {
+                let Some(index) = self.captured.iter().position(|b| *b == button) else {
+                    return (false, None);
+                };
+                self.captured.swap_remove(index);
+            },
+        }
+        if button != MouseButton::Left {
+            return (true, None);
         }
 
         match state {
             ElementState::Pressed => {
                 self.pressed = self.hovered;
-                (self.pressed.is_some(), None)
+                (true, None)
             },
             ElementState::Released => {
                 let pressed = self.pressed.take();
                 let action = pressed.filter(|_| pressed == self.hovered);
-                (pressed.is_some(), action)
+                (true, action)
             },
         }
     }
@@ -289,27 +235,31 @@ impl Chrome {
         };
         if layout != self.layout.get() {
             self.layout.set(layout);
+            self.pointer = None;
             self.hovered = None;
             self.pressed = None;
         }
 
-        let normal = !window.is_fullscreen() && !window.is_maximized();
+        let maximized = window.is_maximized();
+        let normal = !window.is_fullscreen() && !maximized;
         let radius = self.configure_frame(window, config_frame, normal, size, scale);
-        let backdrop = |x, y| renderer.background_color(&config.window.background, size, background, x, y);
+        if height == 0. && !normal {
+            return;
+        }
+        let backdrop =
+            |x, y| renderer.background_color(&config.window.background, size, background, x, y);
         let title_base = backdrop(width * 0.5, height * 0.5);
-        let tint = |x, y| title.color.unwrap_or_else(|| {
-            let color = if title.gradient { backdrop(x, y) } else { title_base };
-            color * 0.68
-        });
+        let tint = |x, y| {
+            title.color.unwrap_or_else(|| {
+                let color = if title.gradient { backdrop(x, y) } else { title_base };
+                color * 0.68
+            })
+        };
         let opacity = title.opacity.as_f32();
         let center = tint(width * 0.5, height * 0.5);
         let blended = center * opacity + title_base * (1. - opacity);
         let fg = title.foreground.unwrap_or_else(|| {
-            if luminance(blended) > 145. {
-                Rgb::new(20, 20, 20)
-            } else {
-                Rgb::new(245, 245, 245)
-            }
+            if luminance(blended) > 145. { Rgb::new(20, 20, 20) } else { Rgb::new(245, 245, 245) }
         });
         let mut rects = Vec::new();
         if height > 0. && width > 0. && opacity > 0. {
@@ -317,7 +267,6 @@ impl Chrome {
             push_gradient(&mut rects, [0., 0., width, height], opacity, false, steps, &tint);
         }
 
-        let maximized = window.is_maximized();
         for (index, button) in CaptionButton::ALL.into_iter().enumerate() {
             if layout.button_width <= 0. || height <= 0. {
                 break;
@@ -325,7 +274,8 @@ impl Chrome {
             let left = layout.controls_start() + index as f32 * layout.button_width;
             let hovered = self.hovered == Some(button);
             if hovered {
-                let color = if button == CaptionButton::Close { title.close_hover_color } else { fg };
+                let color =
+                    if button == CaptionButton::Close { title.close_hover_color } else { fg };
                 let alpha = if button == CaptionButton::Close {
                     if self.pressed == Some(button) { 1. } else { 0.88 }
                 } else if self.pressed == Some(button) {
@@ -376,16 +326,26 @@ impl Chrome {
             }
         }
         if normal && config_frame.border {
-            let stroke = |x, y| config_frame.border_color.unwrap_or_else(|| {
-                let backdrop = if config_frame.border_gradient { backdrop(x, y) } else { title_base };
-                if luminance(backdrop) < 128. {
-                    backdrop * 0.65 + Rgb::new(255, 255, 255) * 0.35
-                } else {
-                    backdrop * 0.65
-                }
-            });
+            let stroke = |x, y| {
+                config_frame.border_color.unwrap_or_else(|| {
+                    let backdrop =
+                        if config_frame.border_gradient { backdrop(x, y) } else { title_base };
+                    if luminance(backdrop) < 128. {
+                        backdrop * 0.65 + Rgb::new(255, 255, 255) * 0.35
+                    } else {
+                        backdrop * 0.65
+                    }
+                })
+            };
             let thickness = (f32::from(config_frame.border_width.min(16)) * scale).round();
-            push_outline(&mut rects, size, radius, thickness, config_frame.border_opacity.as_f32(), &stroke);
+            push_outline(
+                &mut rects,
+                size,
+                radius,
+                thickness,
+                config_frame.border_opacity.as_f32(),
+                &stroke,
+            );
         }
         renderer.draw_chrome(size, &glyph_cache.font_metrics(), rects);
 
@@ -416,12 +376,18 @@ impl Chrome {
                 };
                 renderer.resize(&title_size);
                 renderer.draw_string_with_alpha(
-                    Point::new(0, Column(0)), fg, center, 0., glyphs.into_iter(), &title_size,
+                    Point::new(0, Column(0)),
+                    fg,
+                    center,
+                    0.,
+                    glyphs.into_iter(),
+                    &title_size,
                     glyph_cache,
                 );
                 renderer.resize(size);
             }
         }
+        self.frame.clip(renderer, size, glyph_cache);
     }
 
     fn configure_frame(
@@ -438,59 +404,14 @@ impl Chrome {
             BorderlessCorners::Round => 8,
         };
         let radius = if normal {
-            let radius = (f32::from(config.corner_radius.unwrap_or(preset_radius).min(128)) * scale).round();
+            let radius =
+                (f32::from(config.corner_radius.unwrap_or(preset_radius).min(128)) * scale).round();
             radius.min(size.width().min(size.height()) / 2.) as i32
         } else {
             0
         };
-        let corners = match (radius, config.corner_radius, config.corners) {
-            (0, _, _) | (_, Some(_), _) => DWMWCP_DONOTROUND,
-            (_, _, BorderlessCorners::Round) => DWMWCP_ROUND,
-            _ => DWMWCP_ROUNDSMALL,
-        };
-        let region = (radius > 0 && config.corner_radius.is_some()).then(|| {
-            let mut bounds = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-            if let RawWindowHandle::Win32(handle) = window.raw_window_handle() {
-                unsafe { GetWindowRect(handle.hwnd.get() as HWND, &mut bounds) };
-            }
-            (bounds.right - bounds.left, bounds.bottom - bounds.top, radius)
-        }).filter(|&(width, height, _)| width > 0 && height > 0);
-        self.apply_frame(window, Frame { corners, border: DWMWA_COLOR_NONE, region });
+        self.frame.configure(window, config, radius, size, normal);
         radius
-    }
-
-    fn apply_frame(&mut self, window: &Window, frame: Frame) {
-        if self.frame == Some(frame) {
-            return;
-        }
-        let RawWindowHandle::Win32(handle) = window.raw_window_handle() else { return };
-        let hwnd = handle.hwnd.get() as HWND;
-        unsafe {
-            DwmSetWindowAttribute(
-                hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&frame.corners as *const i32).cast(), 4,
-            );
-            DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR as u32, (&frame.border as *const u32).cast(), 4);
-            if self.frame.and_then(|previous| previous.region) != frame.region {
-                let region = match frame.region {
-                    Some((width, height, radius)) => {
-                        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, 2 * radius, 2 * radius);
-                        if region.is_null() {
-                            return;
-                        }
-                        region
-                    },
-                    None => std::ptr::null_mut(),
-                };
-                // Windows owns the region after a successful call.
-                if SetWindowRgn(hwnd, region, 1) == 0 {
-                    if !region.is_null() {
-                        DeleteObject(region);
-                    }
-                    return;
-                }
-            }
-        }
-        self.frame = Some(frame);
     }
 }
 
@@ -510,10 +431,18 @@ fn push_gradient(
         } else {
             (x + start * width, x + end * width, y, y + height)
         };
-        let colors = [sample(left, top), sample(left, bottom), sample(right, top), sample(right, bottom)];
-        rects.push(RenderRect::new(left, top, right - left, bottom - top, colors[0], alpha)
-            .with_corner_colors(colors));
+        let colors =
+            [sample(left, top), sample(left, bottom), sample(right, top), sample(right, bottom)];
+        rects.push(
+            RenderRect::new(left, top, right - left, bottom - top, colors[0], alpha)
+                .with_corner_colors(colors),
+        );
     }
+}
+
+fn inset(radius: f32, depth: f32) -> f32 {
+    let distance = (radius - depth - 0.5).max(0.);
+    (radius - (radius * radius - distance * distance).sqrt()).floor()
 }
 
 fn push_outline(
@@ -530,10 +459,7 @@ fn push_outline(
         return;
     }
     let band = radius.max(thickness as i32);
-    let inset = |radius: f32, depth: f32| {
-        let distance = (radius - depth - 0.5).max(0.);
-        (radius - (radius * radius - distance * distance).sqrt()).floor()
-    };
+
     // Draw the rounded ends in scanlines and the long edges as vertical gradients.
     for row in 0..band {
         let y = row as f32;
@@ -545,10 +471,24 @@ fn push_outline(
         };
         for top in [y, height - y - 1.] {
             if y < thickness {
-                push_gradient(rects, [outer, top, width - 2. * outer, 1.], alpha, false, 16, sample);
+                push_gradient(
+                    rects,
+                    [outer, top, width - 2. * outer, 1.],
+                    alpha,
+                    false,
+                    16,
+                    sample,
+                );
             } else if inner > outer {
                 push_gradient(rects, [outer, top, inner - outer, 1.], alpha, false, 1, sample);
-                push_gradient(rects, [width - inner, top, inner - outer, 1.], alpha, false, 1, sample);
+                push_gradient(
+                    rects,
+                    [width - inner, top, inner - outer, 1.],
+                    alpha,
+                    false,
+                    1,
+                    sample,
+                );
             }
         }
     }
@@ -584,10 +524,39 @@ mod tests {
         let mut chrome = Chrome::new(true);
         chrome.layout.set(TitleLayout { width: 300., height: 32., button_width: 40. });
         chrome.move_pointer(290., 16.);
-        assert_eq!(chrome.mouse_input(ElementState::Pressed, true), (true, None));
+        assert_eq!(chrome.mouse_input(ElementState::Pressed, MouseButton::Left), (true, None));
         chrome.move_pointer(250., 16.);
-        assert_eq!(chrome.mouse_input(ElementState::Released, true), (true, None));
-        assert_eq!(chrome.mouse_input(ElementState::Pressed, true), (true, None));
-        assert_eq!(chrome.mouse_input(ElementState::Released, true), (true, Some(CaptionButton::Maximize)));
+        assert_eq!(chrome.mouse_input(ElementState::Released, MouseButton::Left), (true, None));
+        assert_eq!(chrome.mouse_input(ElementState::Pressed, MouseButton::Left), (true, None));
+        assert_eq!(
+            chrome.mouse_input(ElementState::Released, MouseButton::Left),
+            (true, Some(CaptionButton::Maximize))
+        );
+    }
+
+    #[test]
+    fn release_follows_press_across_title_boundary() {
+        let mut chrome = Chrome::new(true);
+        chrome.layout.set(TitleLayout { width: 300., height: 32., button_width: 40. });
+        for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+            chrome.move_pointer(290., 16.);
+            assert!(chrome.mouse_input(ElementState::Pressed, button).0);
+            chrome.move_pointer(200., 60.);
+            assert_eq!(chrome.mouse_input(ElementState::Released, button), (true, None));
+            assert!(!chrome.mouse_input(ElementState::Pressed, button).0);
+            chrome.move_pointer(290., 16.);
+            assert_eq!(chrome.mouse_input(ElementState::Released, button), (false, None));
+        }
+    }
+
+    #[test]
+    fn title_does_not_shrink_grid_or_shift_bottom_padding() {
+        let grid = SizeInfo::new(803., 607., 10., 20., 3., 4., true);
+        let framed = grid.with_title_bar(40.);
+        assert_eq!(framed.screen_lines, grid.screen_lines);
+        assert_eq!(framed.columns, grid.columns);
+        assert_eq!(framed.height(), grid.height() + 40.);
+        assert_eq!(framed.padding_y(), grid.padding_y() + 40.);
+        assert_eq!(framed.padding_bottom(), grid.padding_bottom());
     }
 }

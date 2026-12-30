@@ -50,7 +50,8 @@ impl Samples {
     }
 
     pub(super) fn at(&self, u: f32, v: f32) -> [f32; CHANNELS] {
-        let grid_coordinate = |coordinate: f32| (coordinate * GRID as f32 - 0.5).clamp(0., (GRID - 1) as f32);
+        let grid_coordinate =
+            |coordinate: f32| (coordinate * GRID as f32 - 0.5).clamp(0., (GRID - 1) as f32);
         let (x, y) = (grid_coordinate(u), grid_coordinate(v));
         let (left, top) = (x as usize, y as usize);
         let (right, bottom) = ((left + 1).min(GRID - 1), (top + 1).min(GRID - 1));
