@@ -517,7 +517,8 @@ mod tests {
 
     #[test]
     fn borderless_settings_preserve_defaults() {
-        let config: UiConfig = toml::from_str(r##"
+        let config: UiConfig = toml::from_str(
+            r##"
             [window.borderless]
             enabled = true
             corners = "Small"
@@ -526,7 +527,9 @@ mod tests {
             [window.borderless.title_bar]
             height = 40
             show_title = false
-        "##).unwrap();
+        "##,
+        )
+        .unwrap();
         let frame = config.window.borderless;
         assert!(frame.enabled && frame.border);
         assert_eq!(frame.corners, window::BorderlessCorners::Small);

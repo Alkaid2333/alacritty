@@ -216,9 +216,19 @@ impl Renderer {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
+    pub fn frame_palette(&self, config: &Background, size: &SizeInfo) -> Option<&[[u8; 3]]> {
+        self.background.frame_palette(config, size)
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn background_color(
-        &self, config: &Background, size: &SizeInfo, base: Rgb, x: f32, y: f32,
+        &self,
+        config: &Background,
+        size: &SizeInfo,
+        base: Rgb,
+        x: f32,
+        y: f32,
     ) -> Rgb {
         self.background.sample_color(config, size, base, x, y)
     }
@@ -311,13 +321,17 @@ impl Renderer {
         self.draw_rects_with_alpha(size_info, metrics, rects, false);
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn draw_chrome(&mut self, size_info: &SizeInfo, metrics: &Metrics, rects: Vec<RenderRect>) {
         self.draw_rects_with_alpha(size_info, metrics, rects, true);
     }
 
     fn draw_rects_with_alpha(
-        &mut self, size_info: &SizeInfo, metrics: &Metrics, rects: Vec<RenderRect>, source_over: bool,
+        &mut self,
+        size_info: &SizeInfo,
+        metrics: &Metrics,
+        rects: Vec<RenderRect>,
+        source_over: bool,
     ) {
         if rects.is_empty() {
             return;
@@ -328,13 +342,23 @@ impl Renderer {
             // Remove padding from viewport.
             gl::Viewport(0, 0, size_info.width() as i32, size_info.height() as i32);
             if source_over {
-                gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::ONE, gl::ONE_MINUS_SRC_ALPHA);
+                gl::BlendFuncSeparate(
+                    gl::SRC_ALPHA,
+                    gl::ONE_MINUS_SRC_ALPHA,
+                    gl::ONE,
+                    gl::ONE_MINUS_SRC_ALPHA,
+                );
             } else {
-                gl::BlendFuncSeparate(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA, gl::SRC_ALPHA, gl::ONE);
+                gl::BlendFuncSeparate(
+                    gl::SRC_ALPHA,
+                    gl::ONE_MINUS_SRC_ALPHA,
+                    gl::SRC_ALPHA,
+                    gl::ONE,
+                );
             }
         }
 
-        self.rect_renderer.draw(size_info, metrics, rects);
+        self.rect_renderer.draw(size_info, metrics, &rects);
 
         // Activate regular state again.
         unsafe {
@@ -343,6 +367,23 @@ impl Renderer {
 
             // Restore viewport with padding.
             self.set_viewport(size_info);
+        }
+    }
+
+    /// Replace corner pixels with transparent black in one draw call.
+    #[cfg(target_os = "linux")]
+    pub fn clear_corners(&mut self, size: &SizeInfo, metrics: &Metrics, mask: &[RenderRect]) {
+        if mask.is_empty() {
+            return;
+        }
+        unsafe {
+            gl::Viewport(0, 0, size.width() as i32, size.height() as i32);
+            gl::Disable(gl::BLEND);
+        }
+        self.rect_renderer.draw(size, metrics, mask);
+        unsafe {
+            gl::Enable(gl::BLEND);
+            self.set_viewport(size);
         }
     }
 
@@ -416,7 +457,8 @@ impl Renderer {
                 size.padding_x() as i32,
                 size.padding_bottom() as i32,
                 size.width() as i32 - 2 * size.padding_x() as i32,
-                (size.height() as i32 - size.padding_y() as i32 - size.padding_bottom() as i32).max(0),
+                (size.height() as i32 - size.padding_y() as i32 - size.padding_bottom() as i32)
+                    .max(0),
             );
         }
     }

@@ -54,13 +54,19 @@ use crate::renderer::{self, GlyphCache, Renderer, platform};
 use crate::scheduler::{Scheduler, TimerId, Topic};
 use crate::string::{ShortenDirection, StrShortener};
 
+#[cfg(target_os = "linux")]
+pub mod chrome;
+#[cfg(any(windows, target_os = "linux"))]
+mod frame_colors;
+#[cfg(windows)]
+pub mod windows;
+#[cfg(windows)]
+pub use windows as chrome;
 pub mod color;
 pub mod content;
 pub mod cursor;
 pub mod hint;
 pub mod window;
-#[cfg(windows)]
-pub mod windows;
 
 mod bell;
 mod damage;
@@ -238,8 +244,8 @@ pub struct Display {
     context: ManuallyDrop<PossiblyCurrentContext>,
     renderer_reset_pending: bool,
 
-    #[cfg(windows)]
-    pub chrome: windows::Chrome,
+    #[cfg(any(windows, target_os = "linux"))]
+    pub chrome: chrome::Chrome,
 
     glyph_cache: GlyphCache,
     meter: Meter,
@@ -265,8 +271,8 @@ impl Display {
         let metrics = glyph_cache.font_metrics();
         let (cell_width, cell_height) = compute_cell_size(config, &metrics);
 
-        #[cfg(windows)]
-        let chrome = windows::Chrome::new(config.window.borderless.enabled);
+        #[cfg(any(windows, target_os = "linux"))]
+        let chrome = chrome::Chrome::new(config.window.borderless.enabled);
 
         // Resize the window to account for the user configured size.
         let dimensions = config.window.dimensions();
@@ -275,9 +281,9 @@ impl Display {
         if let Some(dimensions) = dimensions {
             #[allow(unused_mut)]
             let mut size = window_size(config, dimensions, cell_width, cell_height, scale_factor);
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             {
-                let (title, edge) = windows::Chrome::insets(
+                let (title, edge) = chrome::Chrome::insets(
                     &window,
                     &config.window.borderless,
                     (f32::MAX, f32::MAX),
@@ -310,17 +316,17 @@ impl Display {
         let padding = config.window.padding(window.scale_factor as f32);
         let viewport_size = window.inner_size();
 
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let insets = if config.window.fullscreen().is_some() {
             (0., 0.)
         } else {
-            windows::Chrome::insets(
+            chrome::Chrome::insets(
                 &window,
                 &config.window.borderless,
                 (viewport_size.width as f32, viewport_size.height as f32),
             )
         };
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         let insets = (0., 0.);
 
         let size_info = SizeInfo::viewport(
@@ -396,7 +402,7 @@ impl Display {
             renderer_preference: config.debug.renderer,
             surface: Some(surface),
             renderer_reset_pending: false,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             chrome,
             colors: List::from(&config.colors),
             frame_timer: FrameTimer::new(),
@@ -593,10 +599,10 @@ impl Display {
 
         let padding = config.window.padding(self.window.scale_factor as f32);
 
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let insets =
-            windows::Chrome::insets(&self.window, &config.window.borderless, (width, height));
-        #[cfg(not(windows))]
+            chrome::Chrome::insets(&self.window, &config.window.borderless, (width, height));
+        #[cfg(not(any(windows, target_os = "linux")))]
         let insets = (0., 0.);
 
         let mut new_size = SizeInfo::viewport(
@@ -923,7 +929,7 @@ impl Display {
             self.draw_hyperlink_preview(config, cursor_point, display_offset);
         }
 
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         self.chrome.draw(
             &self.window,
             config,
@@ -966,10 +972,22 @@ impl Display {
         Ok(())
     }
 
+    /// Wayland damage from terminal cells excludes the client-side title.
+    #[cfg(any(windows, target_os = "linux"))]
+    pub fn damage_title(&mut self) -> bool {
+        let size = &self.size_info;
+        let height = (size.padding_y() - size.padding_bottom()) as i32;
+        if height == 0 {
+            return false;
+        }
+        self.damage_tracker.frame().add_viewport_rect(size, 0, 0, size.width() as i32, height);
+        true
+    }
+
     /// Update to a new configuration.
     pub fn update_config(&mut self, _old: &UiConfig, config: &UiConfig) {
         self.renderer.invalidate_background();
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         if self.chrome.update_config(&self.window, &_old.window.borderless, &config.window) {
             self.pending_update.dirty = true;
         }

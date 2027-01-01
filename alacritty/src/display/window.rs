@@ -43,7 +43,9 @@ use alacritty_terminal::index::Point;
 
 use crate::cli::WindowOptions;
 use crate::config::UiConfig;
-use crate::config::window::{Decorations, Identity, WindowConfig};
+#[cfg(target_os = "macos")]
+use crate::config::window::Decorations;
+use crate::config::window::{Identity, WindowConfig};
 use crate::display::SizeInfo;
 
 /// Window icon for `_NET_WM_ICON` property.
@@ -194,7 +196,7 @@ impl Window {
         window.set_ime_purpose(ImePurpose::Terminal);
 
         // Set initial transparency hint.
-        window.set_transparent(config.window_opacity() < 1.);
+        window.set_transparent(config.window.needs_transparency());
 
         #[cfg(target_os = "macos")]
         use_srgb_color_space(&window);
@@ -306,7 +308,7 @@ impl Window {
 
         let builder = WinitWindow::default_attributes()
             .with_name(&identity.class.general, &identity.class.instance)
-            .with_decorations(window_config.decorations != Decorations::None);
+            .with_decorations(window_config.native_decorations());
 
         #[cfg(feature = "x11")]
         let builder = builder.with_window_icon(Some(icon));
@@ -325,8 +327,7 @@ impl Window {
         let icon = winit::window::Icon::from_resource(IDI_ICON, None);
 
         WinitWindow::default_attributes()
-            // Winit's undecorated shadow shifts the client down one pixel, clipping the bottom edge.
-            .with_decorations(!window_config.borderless.enabled && window_config.decorations != Decorations::None)
+            .with_decorations(window_config.native_decorations())
             .with_window_icon(icon.as_ref().ok().cloned())
             .with_taskbar_icon(icon.ok())
     }
@@ -377,6 +378,17 @@ impl Window {
         self.window.set_blur(blur);
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn drag(&self, edge: Option<winit::window::ResizeDirection>) {
+        let result = match edge {
+            Some(edge) => self.window.drag_resize_window(edge),
+            None => self.window.drag_window(),
+        };
+        if let Err(err) = result {
+            log::debug!("Window drag failed: {err}");
+        }
+    }
+
     pub fn set_maximized(&self, maximized: bool) {
         self.window.set_maximized(maximized);
     }
@@ -389,10 +401,9 @@ impl Window {
         self.window.set_resize_increments(Some(increments));
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn update_decorations(&self, config: &WindowConfig) {
-        self.window
-            .set_decorations(!config.borderless.enabled && config.decorations != Decorations::None);
+        self.window.set_decorations(config.native_decorations());
     }
 
     /// Toggle the window's fullscreen state.
@@ -434,12 +445,12 @@ impl Window {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn is_fullscreen(&self) -> bool {
         self.window.fullscreen().is_some()
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn is_maximized(&self) -> bool {
         self.window.is_maximized()
     }

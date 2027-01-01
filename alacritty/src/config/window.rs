@@ -26,7 +26,7 @@ pub struct WindowConfig {
     /// Draw the window with title bar / borders.
     pub decorations: Decorations,
 
-    /// Windows client-side decorations.
+    /// Client-side decorations on Linux and Windows.
     pub borderless: Borderless,
 
     /// Startup mode.
@@ -107,6 +107,7 @@ pub struct Borderless {
     pub border: bool,
     pub border_color: Option<Rgb>,
     pub border_gradient: bool,
+    pub gradient_mode: GradientMode,
     pub border_opacity: Percentage,
     pub border_width: u16,
     pub title_bar: TitleBar,
@@ -121,11 +122,18 @@ impl Default for Borderless {
             border: true,
             border_color: None,
             border_gradient: true,
+            gradient_mode: GradientMode::Spatial,
             border_opacity: Percentage::new(0.95),
             border_width: 1,
             title_bar: TitleBar::default(),
         }
     }
+}
+
+#[derive(ConfigDeserialize, Serialize, Debug, Copy, Clone, PartialEq, Eq)]
+pub enum GradientMode {
+    Spatial,
+    Palette,
 }
 
 #[derive(ConfigDeserialize, Serialize, Debug, Copy, Clone, PartialEq, Eq)]
@@ -231,6 +239,17 @@ pub enum BackgroundEffect {
 }
 
 impl WindowConfig {
+    #[cfg(not(target_os = "macos"))]
+    pub fn native_decorations(&self) -> bool {
+        self.decorations != Decorations::None
+            && !(cfg!(any(windows, target_os = "linux")) && self.borderless.enabled)
+    }
+
+    // Rounded corners on Linux use the alpha channel even on an opaque terminal.
+    pub fn needs_transparency(&self) -> bool {
+        self.opacity.as_f32() < 1. || (cfg!(target_os = "linux") && self.borderless.enabled)
+    }
+
     #[inline]
     pub fn dimensions(&self) -> Option<Dimensions> {
         let (lines, columns) = (self.dimensions.lines, self.dimensions.columns);

@@ -13,8 +13,8 @@
 
 ## Alacritty Lunaire
 
-Alacritty Lunaire is a fork of Alacritty with an opt-in Windows borderless
-window, wallpaper and background masks, modular TOML and Lua 5.4 configuration,
+Alacritty Lunaire is a fork of Alacritty with opt-in borderless windows on
+Linux and Windows, wallpaper and background masks, modular TOML and Lua 5.4 configuration,
 and commented configuration templates. The [Lunaire releases page](https://github.com/Alkaid2333/alacritty/releases)
 offers Windows x64 and ARM64 installers and portable executables, a universal
 macOS DMG, and supplemental Linux files. See [INSTALL.md](INSTALL.md) for source
@@ -154,10 +154,13 @@ Paths are relative to the config that declares them. Lua files return a table wi
 the same keys as TOML. For example, `local.lua` could contain
 `return { font = { size = 10 + 2 }, window = { opacity = 0.9 } }`.
 
-### Windows borderless window
+### Borderless windows on Linux and Windows
 
 Add these settings to your appearance module. Dimensions are in logical pixels
-and follow Windows display scaling.
+and follow display scaling. On Linux, drag an edge or corner to resize.
+Wayland and X11 delegate window operations to the compositor or window manager.
+Tiling compositors such as niri may handle maximize and minimize differently.
+Use a compositing window manager for transparent corners on X11.
 
 ```toml
 [window.borderless]
@@ -167,6 +170,7 @@ border = true
 border_width = 1
 border_opacity = 0.95
 border_gradient = true
+gradient_mode = "Palette"
 # border_color = "#8faeca"
 
 [window.borderless.title_bar]
@@ -187,15 +191,14 @@ Set it to `0` for square corners. Drag the title bar to move the window or
 double-click to maximize or restore it. Maximized and fullscreen windows use
 square corners and hide the outline. Fullscreen also hides the title bar.
 
-Drag any edge or corner to resize the window. The outline grows outward
-around the terminal and title bar. On rounded windows the outer radius is
-the inner radius plus the outline width, limited by the window size.
+On Windows the outline grows outside the grid and Spatial mode clusters visible samples by HSV for continuous gradients.
 
-The title bar and outline share a continuous gradient. Alacritty samples
-the visible background after positioning and masking the wallpaper, groups
-similar hues, saturation levels and brightness values, and orders the groups
-around the color wheel. Distant hues get more space to blend.
-Solid backgrounds also produce a gradient. Set either gradient to `false` for a uniform
+The title bar and outline share `gradient_mode`. The default, `"Spatial"`, follows
+the image position and mask, extending the nearest image edge across gaps.
+`"Palette"` selects up to 12 accents from the whole wallpaper before masking,
+orders them by hue and caches the result. The title uses darker shades of the
+outline colors. With fewer than two usable hues, it falls back to `"Spatial"`.
+Set either gradient to `false` for a uniform
 sampled color or supply an explicit color. If the wallpaper is unavailable,
 Alacritty samples the terminal background. Cached wallpaper samples are stored
 under an absolute `$XDG_CACHE_HOME/alacritty/wallpaper-samples` or, by default,

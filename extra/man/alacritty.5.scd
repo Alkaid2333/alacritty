@@ -166,13 +166,17 @@ This section documents the *[window]* table of the configuration file.
 
 	Default: _false_
 
-## BORDERLESS (WINDOWS)
+## BORDERLESS (LINUX AND WINDOWS)
 
 Use *[window.borderless]* to enable a client-rendered title bar over the
 terminal background. Drag it to move the window or double-click to maximize
 or restore it. Drag any edge or corner to resize the window.
 Fullscreen hides the title bar. Maximized and fullscreen
 windows use square corners and hide the outline.
+
+On Linux, drag the edges or corners to resize. The compositor or window
+manager controls which window operations are available. Transparent corners
+on X11 require a compositor.
 
 With *general.live_config_reload* enabled, changes apply to open windows.
 
@@ -182,7 +186,7 @@ With *general.live_config_reload* enabled, changes apply to open windows.
 
 *corners* = _"Round"_ | _"Small"_ | _"Square"_
 
-	Inner corner preset when *corner_radius* is omitted. Default: _"Round"_.
+	Corner preset when *corner_radius* is omitted. Default: _"Round"_.
 
 *corner_radius* = _<integer>_
 
@@ -206,6 +210,15 @@ With *general.live_config_reload* enabled, changes apply to open windows.
 
 	Outline opacity from 0.0 to 1.0. Default: _0.95_.
 
+*gradient_mode* = _"Spatial"_ | _"Palette"_
+
+	Choose how the title bar and outline obtain their gradient colors.
+	_"Spatial"_ follows the wallpaper position and mask, extending the
+	nearest image edge across gaps. _"Palette"_ selects up to 12 accents
+	from the entire image before masking and caches them in hue order.
+	The title uses darker shades of the outline colors. Fewer than two
+	usable hues fall back to _"Spatial"_. Default: _"Spatial"_.
+
 *border_gradient* = _true_ | _false_
 
 	Group background samples by hue, saturation and brightness to create a
@@ -213,6 +226,7 @@ With *general.live_config_reload* enabled, changes apply to open windows.
 	produce a gradient. Disable for a uniform sampled color.
 	Default: _true_.
 
+If no wallpaper is visible, they use the terminal background color.
 Wallpaper samples are cached in _$XDG_CACHE_HOME/alacritty/wallpaper-samples_ or
 _$HOME/.cache/alacritty/wallpaper-samples_. An XDG cache path must be absolute.
 If _HOME_ is unset on Windows, the user profile is used.

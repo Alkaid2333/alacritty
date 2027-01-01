@@ -154,7 +154,7 @@ impl SizeInfo<f32> {
         size
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub(super) fn title_row(self, left: f32, top: f32) -> Self {
         Self {
             padding_x: left,

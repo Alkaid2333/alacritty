@@ -324,7 +324,7 @@ impl WindowContext {
             self.display.window.set_title(self.config.window.identity.title.clone());
         }
 
-        let opaque = self.config.window_opacity() >= 1.;
+        let opaque = !self.config.window.needs_transparency();
 
         // Disable shadows for transparent windows on macOS.
         #[cfg(target_os = "macos")]

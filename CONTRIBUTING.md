@@ -52,11 +52,15 @@ bumped according to semver when necessary.
 
 ### Testing
 
-To make sure no regressions were introduced, all tests should be run before sending a pull request.
-The following command can be run to test Alacritty:
+Lunaire runs checks locally. Install the [build dependencies](INSTALL.md) and
+run `make check` from the repository root before submitting changes. On systems
+without Make, run the same commands directly with stable Rust.
 
 ```
-cargo test
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+cargo test --locked -p alacritty_terminal --no-default-features
 ```
 
 Additionally if there's any functionality included which would lend itself to additional testing,
@@ -100,9 +104,8 @@ be found [here](https://keepachangelog.com).
 
 ### Style
 
-All Alacritty changes are automatically verified by CI to conform to its rustfmt guidelines. If a CI
-build is failing because of formatting issues, you can install rustfmt using `rustup component add
-rustfmt` and then format all code using `cargo fmt`.
+Install the local tools with `rustup component add rustfmt clippy`. Run
+`cargo fmt --all` to apply formatting changes.
 
 Unless otherwise specified, Alacritty follows the Rust compiler's style guidelines:
 

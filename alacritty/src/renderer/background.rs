@@ -15,10 +15,10 @@ use crate::gl::types::{GLint, GLuint};
 use crate::logging::LOG_TARGET_CONFIG;
 use crate::renderer::shader::{ShaderError, ShaderProgram, ShaderVersion};
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod samples;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use self::samples::Samples;
 
 const MAX_IMAGE_BYTES: usize = 64 * 1024 * 1024;
@@ -32,7 +32,18 @@ pub struct BackgroundRenderer {
 }
 
 impl BackgroundRenderer {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
+    pub fn frame_palette(&self, config: &Background, size: &SizeInfo) -> Option<&[[u8; 3]]> {
+        let image = self.image.as_ref()?;
+        let viewport = (size.width(), size.height());
+        let bounds = BackgroundBounds::new(config, viewport, (image.width, image.height));
+        if self.pipeline.is_none() || config.opacity.as_f32() == 0. || !bounds.visible(viewport) {
+            return None;
+        }
+        image.samples.palette()
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn sample_color(
         &self,
         config: &Background,
@@ -46,17 +57,11 @@ impl BackgroundRenderer {
         };
         let Mask { dim, tint, .. } = Mask::new(config);
         let opacity = config.opacity.as_f32();
-        let bounds = BackgroundBounds::new(
-            config,
-            (size.width(), size.height()),
-            (image.width, image.height),
-        );
-        let u = (x - bounds.left) / bounds.width;
-        let v = (y - bounds.top) / bounds.height;
-        if !(0. ..=1.).contains(&u) || !(0. ..=1.).contains(&v) {
+        let viewport = (size.width(), size.height());
+        let bounds = BackgroundBounds::new(config, viewport, (image.width, image.height));
+        let Some(sample) = bounds.frame_sample(&image.samples, viewport, x, y) else {
             return base;
-        }
-        let sample = image.samples.at(u, v);
+        };
         let alpha = sample[3] / 255.;
         let blend = |index: usize, component: u8| {
             let base = f32::from(component);
@@ -107,7 +112,7 @@ impl BackgroundRenderer {
 #[derive(Debug)]
 struct Image {
     texture: GLuint,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     samples: Samples,
     width: f32,
     height: f32,
@@ -119,7 +124,7 @@ impl Image {
         unsafe { gl::GetIntegerv(gl::MAX_TEXTURE_SIZE, &mut max_texture_size) };
 
         let file = File::open(path)?;
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let cache = samples::Cache::new(path, &file);
         let file = BufReader::new(file);
         let mut decoder =
@@ -155,13 +160,13 @@ impl Image {
             rgba.extend_from_slice(&[premultiply(r), premultiply(g), premultiply(b), a]);
         }
 
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let samples = Samples::load(cache, &rgba, frame.width as usize, frame.height as usize);
         let mut image = Self {
             texture: 0,
             width: frame.width as f32,
             height: frame.height as f32,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             samples,
         };
         unsafe {
@@ -236,6 +241,32 @@ struct BackgroundBounds {
 }
 
 impl BackgroundBounds {
+    #[cfg(any(windows, target_os = "linux"))]
+    fn visible(&self, (width, height): (f32, f32)) -> bool {
+        self.left < width
+            && self.top < height
+            && self.left + self.width > 0.
+            && self.top + self.height > 0.
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn frame_sample(
+        &self,
+        samples: &Samples,
+        viewport: (f32, f32),
+        x: f32,
+        y: f32,
+    ) -> Option<[f32; 4]> {
+        if !self.visible(viewport) {
+            return None;
+        }
+
+        // Samples::at clamps both axes, extending the nearest wallpaper edge across any gap.
+        let u = (x - self.left) / self.width;
+        let v = (y - self.top) / self.height;
+        Some(samples.at(u, v))
+    }
+
     fn new(config: &Background, (width, height): (f32, f32), (iw, ih): (f32, f32)) -> Self {
         let (sx, sy) = (width / iw, height / ih);
         let (image_width, image_height) = match config.fit {
@@ -416,6 +447,33 @@ mod tests {
 
     use crate::config::ui_config::Delta;
     use crate::config::window::BackgroundStretch;
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn frame_gradient_extends_the_nearest_visible_wallpaper_edge() {
+        let samples = Samples::load(None, &[255, 0, 0, 255, 0, 0, 255, 255], 2, 1);
+        let config = Background {
+            fit: BackgroundFit::FitWidth,
+            offset: Delta { x: 0, y: 200 },
+            ..Default::default()
+        };
+        let viewport = (1073., 1378.);
+        let bounds = BackgroundBounds::new(&config, viewport, (1024., 1536.));
+        let sample = |x, y| bounds.frame_sample(&samples, viewport, x, y);
+        assert_eq!(sample(0., 0.), Some([255., 0., 0., 255.]));
+        assert_eq!(sample(1073., 39.), Some([0., 0., 255., 255.]));
+        assert_eq!(sample(536.5, 0.), sample(536.5, bounds.top));
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn frame_ignores_wallpaper_entirely_outside_the_viewport() {
+        let samples = Samples::load(None, &[0, 0, 255, 255], 1, 1);
+        for (left, top) in [(-100., 0.), (100., 0.), (0., -100.), (0., 100.)] {
+            let bounds = BackgroundBounds { left, top, width: 100., height: 100. };
+            assert_eq!(bounds.frame_sample(&samples, (100., 100.), 50., 50.), None);
+        }
+    }
 
     #[test]
     fn mica_mask_limits_blur_and_uses_consistent_defaults() {

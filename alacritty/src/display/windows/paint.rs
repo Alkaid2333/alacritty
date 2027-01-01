@@ -51,7 +51,16 @@ impl Chrome {
             |x, y| renderer.background_color(&config.window.background, size, background, x, y);
         let palette = Palette::new(width, size.height(), backdrop);
         let title_base = backdrop(width * 0.5, edge + height * 0.5);
-        let tint = |x, y| palette.color(title.color, title.gradient, x, y);
+        let colors = match config_frame.gradient_mode {
+            crate::config::window::GradientMode::Palette => {
+                renderer.frame_palette(&config.window.background, size)
+            },
+            crate::config::window::GradientMode::Spatial => None,
+        };
+        let tint = |x, y| match (colors, title.color, title.gradient) {
+            (Some(c), None, true) => super::super::frame_colors::palette_color(c, x / width) * 0.56,
+            _ => palette.color(title.color, title.gradient, x, y),
+        };
         let opacity = title.opacity.as_f32();
         let center = tint(width * 0.5, edge + height * 0.5);
         let blended = center * opacity + title_base * (1. - opacity);
@@ -131,7 +140,14 @@ impl Chrome {
         }
         if edge > 0. {
             let stroke =
-                |x, y| palette.color(config_frame.border_color, config_frame.border_gradient, x, y);
+                |x, y| match (colors, config_frame.border_color, config_frame.border_gradient) {
+                    (Some(c), None, true) => {
+                        super::super::frame_colors::outline_color(c, x / width, y / size.height())
+                    },
+                    _ => {
+                        palette.color(config_frame.border_color, config_frame.border_gradient, x, y)
+                    },
+                };
             push_outline(
                 &mut rects,
                 size,
